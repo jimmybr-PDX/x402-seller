@@ -213,6 +213,14 @@ export async function detectEvmChain(token: string): Promise<string> {
   chainCache.set(k, { at: Date.now(), c: best }); if (chainCache.size > 500) chainCache.delete(chainCache.keys().next().value!);
   return best;
 }
+/** API/agent chain: explicit chain= wins; Solana mints default to solana; 0x auto-detects via DexScreener liquidity (fallback base). */
+export async function resolveRugChain(token: string, chainRaw?: string | null, detect: (t: string) => Promise<string> = detectEvmChain): Promise<string> {
+  const chain = String(chainRaw ?? "").trim().toLowerCase();
+  if (chain && chain !== "auto") return chain;
+  if (!token.startsWith("0x")) return "solana";
+  if (!/^0x[0-9a-fA-F]{40}$/.test(token)) return "base";
+  return detect(token);
+}
 
 // ---------- free-check limiter (in memory; resets at midnight America/Los_Angeles and on deploy) ----------
 const byIp = new Map<string, number>(), byCookie = new Map<string, number>(), lastAt = new Map<string, number>();
@@ -692,8 +700,8 @@ function rugMcpTools(price: string) {
     shareUrl: { type: "string" }, paidWith: { type: "string" }, credits_remaining: { type: "number" },
   });
   return [
-    { name: "rug_check", description: `Use for a full rug and safety report on one token (Solana incl. pump.fun, BNB, Base, Ethereum or Arbitrum): 0-100 risk score, plain danger warnings, and authority, holder, liquidity, and creator findings, plus a buyer summary. For a fast sellability/honeypot check only, use honeypot_check. For USD price and 24h change, use token_price. ${p} per check; pass a RugRadar credit key (api_key or header X-RugRadar-Key) or pay the x402 requirement. If chain is omitted, Solana mints default to solana and 0x addresses default to base. ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
-    { name: "honeypot_check", description: `Use for a fast sellability/honeypot check ("can I sell this token?"): simulated buy/sell and tax on EVM; live Jupiter sell quote plus freeze/mint authority and token-2022 transfer controls on Solana; 0-100 risk score. For a full rug and safety report (authority, holders, liquidity, creator warnings), use rug_check. For USD price and 24h change, use token_price. ${p} per check. If chain is omitted, Solana mints default to solana and 0x addresses default to base. ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
+    { name: "rug_check", description: `Use for a full rug and safety report on one token (Solana incl. pump.fun, BNB, Base, Ethereum or Arbitrum): 0-100 risk score, plain danger warnings, and authority, holder, liquidity, and creator findings, plus a buyer summary. For a fast sellability/honeypot check only, use honeypot_check. For USD price and 24h change, use token_price. ${p} per check; pass a RugRadar credit key (api_key or header X-RugRadar-Key) or pay the x402 requirement. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
+    { name: "honeypot_check", description: `Use for a fast sellability/honeypot check ("can I sell this token?"): simulated buy/sell and tax on EVM; live Jupiter sell quote plus freeze/mint authority and token-2022 transfer controls on Solana; 0-100 risk score. For a full rug and safety report (authority, holders, liquidity, creator warnings), use rug_check. For USD price and 24h change, use token_price. ${p} per check. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
   ];
 }
 function researchMcpTools(rp: { report: string; read: string; news: string; price: string }) {
@@ -732,7 +740,7 @@ const WATCH_TOOL = { name: "watch_token", description: "Use to start a Watch + A
   outputSchema: outSchema({ watchId: { type: "string", description: "Id of the new watch" }, token: { type: "string" }, chain: { type: "string" }, status: { type: "string" }, hours: { type: "number" }, createdAt: { type: "string" }, expiresAt: { type: "string" }, destination: { type: "object" }, checkEveryMin: { type: "number" } }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } };
 const ROUTE: Record<string, string> = { rug_check: "/rug-check", honeypot_check: "/honeypot-check" };
-const schema = { type: "object", properties: { token: { type: "string", description: "Solana mint or EVM 0x token contract" }, chain: { type: "string", enum: CHAINS, description: "Omit to default: solana for Solana mints, base for 0x addresses. Allowed: solana, base, bnb, ethereum, arbitrum" }, api_key: { type: "string", description: "optional RugRadar credit key (or send header X-RugRadar-Key)" } }, required: ["token"] };
+const schema = { type: "object", properties: { token: { type: "string", description: "Solana mint or EVM 0x token contract" }, chain: { type: "string", enum: CHAINS, description: "Omit to default: solana for Solana mints; 0x addresses auto-detect the EVM chain (most DexScreener liquidity, fallback base). Allowed: solana, base, bnb, ethereum, arbitrum" }, api_key: { type: "string", description: "optional RugRadar credit key (or send header X-RugRadar-Key)" } }, required: ["token"] };
 
 async function mcpWatch(d: WebDeps, args: any, headerKey: string | undefined) {
   const text = (o: unknown, isError = false) => ({ result: { isError, content: [{ type: "text", text: JSON.stringify(o) }], structuredContent: o } });
@@ -785,7 +793,7 @@ async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | 
   const route = ROUTE[name];
   if (!route) return { error: { code: -32602, message: `unknown tool ${name}` } };
   const token = String(args?.token ?? "").trim();
-  const chain = String(args?.chain ?? "").trim().toLowerCase() || (token.startsWith("0x") ? "base" : "solana");
+  const chain = await resolveRugChain(token, args?.chain, d.detectChain ?? detectEvmChain);
   if (!token) return { result: { isError: true, content: [{ type: "text", text: "token is required" }] } };
   const key = headerKey || (typeof args?.api_key === "string" ? args.api_key : "");
   const text = (o: unknown, isError = false) => ({ result: { isError, content: [{ type: "text", text: JSON.stringify(o) }], structuredContent: o } });
@@ -930,7 +938,7 @@ export function registerRugradarWeb(app: Express, d: WebDeps) {
   });
   const checkFree = async (req: Request, res: Response) => {
     res.set("Cache-Control", "no-store");
-    const token = String(req.query.token ?? "").trim(), chain = String(req.query.chain ?? "solana").toLowerCase();
+    const token = String(req.query.token ?? "").trim(), chain = await resolveRugChain(token, req.query.chain as string, d.detectChain ?? detectEvmChain);
     if (!CHAINS.includes(chain) || !validToken(token, chain)) { countRugradarRejected("invalidInput"); res.status(400).json({ error: "invalid_input", message: chain === "solana" ? "Paste a Solana mint address (base58, 32-44 chars) or pick an EVM chain for 0x addresses." : "Paste a 0x token contract address (40 hex characters)." }); return; }
     let vid = cookieVid(req);
     if (!vid) { vid = randomBytes(16).toString("base64url"); res.append("Set-Cookie", `rr_vid=${vid}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure`); }

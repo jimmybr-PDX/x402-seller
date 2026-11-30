@@ -64,7 +64,7 @@ test("MCP: initialize, tools/list, tools/call with credit key, and payment_requi
       assert.match(t.description, /not charged/i);
     }
     assert.match(rug.description, /1 free check every day/);
-    assert.match(rug.inputSchema.properties.chain.description, /base for 0x addresses/);
+    assert.match(rug.inputSchema.properties.chain.description, /auto-detect the EVM chain/);
     assert.match(listed.find((t: any) => t.name === "token_price").inputSchema.properties.chain.description, /more than one chain/);
     for (const gone of ["token_safety", "research_brief", "read_page", "news_search", "list_recent_reports"]) {
       assert.ok(!names.includes(gone), gone);
@@ -133,4 +133,20 @@ test("HTTP x402 routes for token-safety, report, read, and news stay registered 
   for (const route of ['app.get("/report"', 'app.get("/read"', 'app.get("/news"', '"/token-safety": RUG_PRICE']) {
     assert.ok(src.includes(route), route);
   }
+});
+
+test("resolveRugChain: explicit chain wins; 0x auto-detects; Solana defaults; fallback base", async () => {
+  const { resolveRugChain } = await import("../src/lib/rugradar-web.js");
+  const cake = "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82";
+  const aero = "0x940181a94A35A4569E4529A3CDfB74e38FD98631";
+  const bonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const detect = async (t: string) => t.toLowerCase() === cake.toLowerCase() ? "bnb" : "base";
+  assert.equal(await resolveRugChain(cake, "base", detect), "base");
+  assert.equal(await resolveRugChain(cake, "bnb", detect), "bnb");
+  assert.equal(await resolveRugChain(cake, "", detect), "bnb");
+  assert.equal(await resolveRugChain(cake, "auto", detect), "bnb");
+  assert.equal(await resolveRugChain(aero, undefined, detect), "base");
+  assert.equal(await resolveRugChain(bonk, "", detect), "solana");
+  assert.equal(await resolveRugChain(bonk, "solana", detect), "solana");
+  assert.equal(await resolveRugChain("0xzzzz", "", detect), "base");
 });

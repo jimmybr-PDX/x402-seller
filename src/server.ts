@@ -53,7 +53,7 @@ import { TxInputError, txLookup } from "./lib/tx.js";
 import { GasInputError, gasNow } from "./lib/gas.js";
 import { paidRugCheck } from "./lib/rug-paid.js";
 import { rugCheck, RugBusyError, flaggedWallets } from "./lib/rug.js";
-import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails } from "./lib/rugradar-web.js";
+import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails, resolveRugChain } from "./lib/rugradar-web.js";
 import { createRecent } from "./lib/rugradar-recent.js";
 import { createWalletHistory } from "./lib/wallet-history.js";
 import { createWatcher, WATCH_PLANS, planOf, type Watch } from "./lib/watch.js";
@@ -361,7 +361,7 @@ async function main() {
     try {
       const token = String(req.query.token ?? req.query.mint ?? "").trim();
       if (!token) throw new SolanaInputError("token is required");
-      const out = await paidRugCheck(token, String(req.query.chain ?? "").trim() || (token.startsWith("0x") ? "base" : "solana"), { noCache: req.query.nocache === "1" });
+      const out = await paidRugCheck(token, await resolveRugChain(token, String(req.query.chain ?? "")), { noCache: req.query.nocache === "1" });
       countRugradar(isOwnerKey(key) ? "owner" : "paid");
       void recent.save(key, out); // full report unlocked with a credit key (this path spent the credit); never throws
       res.set("X-RugRadar-Credits", String(left)).json({ ...out, paidWith: "credits", credits_remaining: left, freeFacts: freeFacts(out) });
@@ -1027,7 +1027,7 @@ async function main() {
             properties: {
               token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
-              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana; 0x addresses default to base" },
+              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
             required: ["token"],
           },
@@ -1074,7 +1074,7 @@ async function main() {
             properties: {
               token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
-              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana; 0x addresses default to base" },
+              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
             required: ["token"],
           },
@@ -1118,7 +1118,7 @@ async function main() {
             properties: {
               token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
-              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana; 0x addresses default to base" },
+              chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
             required: ["token"],
           },
@@ -1854,7 +1854,7 @@ async function main() {
             parameters: [
               qp("token", { type: "string", minLength: 32, maxLength: 44 }, true, "Solana mint or EVM token contract (mint= alias also accepted)"),
               qp("mint", { type: "string", minLength: 32, maxLength: 44 }, false, "Alias for token"),
-              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana; 0x addresses default to base"),
+              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)"),
             ],
             ...payRug(RUG_PRICE),
             responses: { "200": { description: "Risk score and buyer signals", content: { "application/json": { schema: r["GET /rug-check"].extensions.bazaar.schema.properties.output.properties.example, example: r["GET /rug-check"].extensions.bazaar.info.output.example } } }, ...errs },
@@ -1869,7 +1869,7 @@ async function main() {
             parameters: [
               qp("token", { type: "string", minLength: 32, maxLength: 44 }, true, "Solana mint or EVM token contract (mint= alias also accepted)"),
               qp("mint", { type: "string", minLength: 32, maxLength: 44 }, false, "Alias for token"),
-              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana; 0x addresses default to base"),
+              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)"),
             ],
             ...payRug(RUG_PRICE),
             responses: { "200": { description: "Risk score and buyer signals", content: { "application/json": { schema: r["GET /token-safety"].extensions.bazaar.schema.properties.output.properties.example, example: r["GET /token-safety"].extensions.bazaar.info.output.example } } }, ...errs },
@@ -1884,7 +1884,7 @@ async function main() {
             parameters: [
               qp("token", { type: "string", minLength: 32, maxLength: 44 }, true, "Solana mint or EVM token contract (mint= alias also accepted)"),
               qp("mint", { type: "string", minLength: 32, maxLength: 44 }, false, "Alias for token"),
-              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana; 0x addresses default to base"),
+              qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)"),
             ],
             ...payRug(RUG_PRICE),
             responses: { "200": { description: "Risk score and sellability signals", content: { "application/json": { schema: r["GET /honeypot-check"].extensions.bazaar.schema.properties.output.properties.example, example: r["GET /honeypot-check"].extensions.bazaar.info.output.example } } }, ...errs },
@@ -2089,8 +2089,8 @@ async function main() {
     onchainHandler(
       async (req) => {
         const token = qs(req.query.token) || qs(req.query.mint);
-        if (!token) throw new SolanaInputError("token is required (Solana mint address, or Base 0x contract with chain=base)");
-        const chain = qs(req.query.chain) || (token.startsWith("0x") ? "base" : "solana");
+        if (!token) throw new SolanaInputError("token is required (Solana mint address or 0x contract; chain auto-detected if omitted)");
+        const chain = await resolveRugChain(token, qs(req.query.chain));
         const raw = await paidRugCheck(token, chain, { noCache: req.query.nocache === "1" }); const out = { ...raw, tensionLine: raw?.tensionLine ?? null, tip: creditTip(), freeFacts: freeFacts(raw), warnDetails: warnDetails(raw) };
         (req as any).rrCheck = { token: String(raw?.token ?? token), chain: String(raw?.chain ?? chain), score: raw?.riskScore };
         if (!out.error) primeFromLimited(limitedReport(out), token, chain);
