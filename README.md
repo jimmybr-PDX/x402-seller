@@ -15,11 +15,13 @@ Arbitrum (`eip155:42161`), Solana mainnet (CDP facilitator) or Avalanche (`eip15
 | `GET /read?url=<https url>` | $0.005 | You have a URL and need its text for an LLM | `title`, `description`, `publishedAt`, clean `markdown`, `wordCount`, `headings[]`, `links[]` |
 | `GET /check?url=<x402 endpoint>` | $0.005 | You are about to pay for or list an x402 API | readiness `score`, per-check results, `fixes[]` (one unpaid probe; never pays the target) |
 | `GET /news?q=<keywords>` | $0.005 | You need what happened on a topic in the last 1-7 days | `articles[]` (title, url, outlet, `publishedAt`, match `score`, `partialMatch`), `outlets`, provider status. Optional `hours` (1-168, default 72), `limit` (1-25). Headlines + links only |
-| `GET /price?token=<symbol, 0x address or Solana mint>` | $0.005 | You need a verifiable USD price + 24h change for a token | `priceUsd`, `change24hPct` + `priceUsd24hAgo` (EVM), `confidence`, `poolSpreadPct`, `totalDepthUsd`, `pools[]` with explorer links, `block`/`slot`. Optional `chain` (ethereum, base, arbitrum, polygon, solana) |
+| `GET /price?token=<symbol, 0x address or Solana mint>` | $0.005 (or 0.5 credit with `X-RugRadar-Key`) | You need a verifiable USD price + 24h change for a token | `priceUsd`, `change24hPct` + `priceUsd24hAgo` (EVM), `confidence`, `poolSpreadPct`, `totalDepthUsd`, `pools[]` with explorer links, `block`/`slot`. Optional `chain` (ethereum, base, arbitrum, polygon, solana) |
 | `GET /solana-price?token=<symbol or mint>` | $0.002 | You need a Solana token price (incl. pump.fun / PumpSwap tokens) | `priceUsd`, `confidence`, `thinLiquidity`, `pools[]` (Orca Whirlpool, Raydium CLMM, PumpSwap, pump.fun curve) with depth, `poolSpreadPct`, `solUsd`, `slot` |
 | `GET /balance?address=<0x, name.eth or Solana address>` | $0.003 | You need what a wallet holds and what it is worth | per-chain `native` + `tokens[]` (balance, price, USD) and `totalUsd`; EVM = Ethereum, Base, Arbitrum, Polygon in one call. Optional `chain`, `tokens` (extra contracts/mints) |
 | `GET /tx?hash=<0x hash or Solana signature>` | $0.003 | You need to know if a tx/payment landed and what it did | `status`, `timestamp`, `confirmations`, `from`/`to`, decoded `method` (flags x402 / EIP-3009 USDC payments), `fee` in USD, decoded `tokenTransfers[]` (EVM) or SOL/token balance changes (Solana). Optional `chain` |
 | `GET /gas[?chain=]` | $0.002 | You need current fees before sending a tx | base fee, slow/standard/fast priority fees, `maxFeePerGas`, USD cost of a transfer / ERC-20 transfer / swap per EVM chain, Solana priority fees, `cheapestEvmForErc20Transfer` |
+
+**Prepaid credits (buy once, then call with your key).** `GET /credits/buy?credits=N` (paid via x402, `RUG_PRICE` each, default $0.01) returns a secret key once. Send it as `X-RugRadar-Key` on `/rug-check`, `/token-safety`, `/honeypot-check` (1 credit each) and on `/price` and the MCP `token_price` tool (`TOKEN_PRICE / RUG_PRICE` = 0.5 credit = $0.005). Balances are plain numbers, fractions kept to 1e-6; a failed call refunds what it spent; a key with too little balance gets the normal x402 402. Without a key nothing changes.
 
 **Never charged for errors:** 400 bad input, 422 nothing found / target unreachable, 503 unavailable.
 The x402 middleware only settles a payment when the handler returns 2xx.
@@ -59,6 +61,7 @@ npm ci && npm run dev  # http://localhost:8402
 | `REPORT_PRICE` / `READ_PRICE` / `CHECK_PRICE` / `NEWS_PRICE` / `TOKEN_PRICE` | `$0.01` / `$0.005` / `$0.005` / `$0.005` / `$0.005` | Per-call prices |
 | `SOL_PRICE` / `BALANCE_PRICE` / `TX_PRICE` / `GAS_PRICE` | `$0.002` / `$0.003` / `$0.003` / `$0.002` | Per-call prices for `/solana-price`, `/balance`, `/tx`, `/gas` |
 | `RUG_PRICE` | `$0.01` | Per-check price for `/rug-check`, `/token-safety`, `/honeypot-check`, and `/credits/buy` (per credit) |
+| `RUGRADAR_AGENT_FREE_DAILY_CAP` | `50` | Free full reports a day for agents across all agents on `/rug-check`, `/token-safety`, `/honeypot-check` and the MCP `rug_check` / `honeypot_check`. Each agent (client IP) gets 1 per day, then $0.01 per check. `0` turns it off. Resets at midnight Pacific; separate from the web free check |
 | `NEWS_GKG_HOURS` | `24` | Hours of the GDELT GKG 15-minute news index kept in memory (0 = off). ~2.5 MB download per 15 min, ~50k headlines/day, ~60 MB RAM |
 | `NEWS_GDELT_API` | off | `1` = also query the GDELT DOC API (rate-limited; adds latency) |
 | `TRAFFIC_FILE` | `./data/traffic.json` | Where `/stats` counts are saved (every 10 min + on shutdown). `off` = memory only. Render free has no persistent disk, so counts reset on each deploy unless you mount a disk here |
@@ -118,3 +121,7 @@ and 35 daily buckets, top user agents and definitions. Memory use is a few hundr
 - `/read` and `/check` only fetch public `https` hosts (private/loopback/link-local IPs blocked, redirects re-checked, 3 MB / 15 s caps).
 
 MIT-style: use freely. No secrets in this repo; never commit `.env`.
+
+## Free report for agents
+
+1 free full report per agent per day (up to 50 free a day across all agents), then $0.01 per check. An agent is a client IP (`req.ip` behind Render's proxy; IPv6 grouped by /64). Call a RugRadar tool with a token and no payment to get it. Crawlers, HEAD requests, pingers and bots with no or bot-like user agents never get one. A failed check is refunded (it does not use the agent's free report or the daily cap). Calls with a payment header or a credit key work exactly as before. When the free report is used or the day's free reports run out, the 402 says so. For tokens checked recently (cache only, never a new check) the unpaid 402 also carries `dangerHint`, a vague range: "3 or more danger signs", "1-2 danger signs" or "no major danger signs in the last check". Free-given, refunded and denied counts are under `agentFree` in `/stats`; they reset on deploy.
