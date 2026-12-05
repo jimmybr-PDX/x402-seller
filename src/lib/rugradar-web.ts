@@ -1,4 +1,4 @@
-import { agentFreeCap, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, dangerHint, noteHint, noteSkipped, refundAgentFree } from "./agent-free.js";
+import { agentFreeCap, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, noteSkipped, refundAgentFree } from "./agent-free.js";
 import { countRugradar, countRugradarRejected, ptDay, publicChecksRun } from "./rugradar-counts.js";
 import { priceWithKey, type PriceKeyDeps } from "./price-credits.js";
 /**
@@ -835,11 +835,10 @@ async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | 
     freeState = claim.reason;
   }
   const url = `${d.publicUrl}${route}?token=${encodeURIComponent(token)}&chain=${chain}`;
-  const hint = dangerHint(token, chain); noteHint(!!hint);
   const freeStatus = agentFreeStatus(freeState);
   let requirement: unknown = null;
   try { const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "rugradar-mcp-self (self)" }, signal: AbortSignal.timeout(5000) }); const h = r.headers.get("payment-required"); requirement = h ? JSON.parse(Buffer.from(h, "base64").toString()) : null; } catch {}
-  return text({ error: "payment_required", priceUsd: Number(d.priceUsd), freeReport: `${agentFreeTerms(d.priceUsd)}${freeStatus ? " " + freeStatus : ""}`, ...(hint ? { dangerHint: hint } : {}), payWith: { x402: { url, method: "GET", paymentRequired: requirement }, credits: { buy: `${d.publicUrl}/credits/buy?credits=100`, use: "send header X-RugRadar-Key or pass api_key" } } }, true);
+  return text({ error: "payment_required", priceUsd: Number(d.priceUsd), freeReport: `${agentFreeTerms(d.priceUsd)}${freeStatus ? " " + freeStatus : ""}`, payWith: { x402: { url, method: "GET", paymentRequired: requirement }, credits: { buy: `${d.publicUrl}/credits/buy?credits=100`, use: "send header X-RugRadar-Key or pass api_key" } } }, true);
 }
 
 

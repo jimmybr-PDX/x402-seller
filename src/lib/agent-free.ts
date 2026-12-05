@@ -6,18 +6,12 @@
  *
  * Memory: the per-IP map holds only IPs that claimed a free report today, so it never exceeds the cap (hard limit
  * 5,000 entries even if the env cap is raised); it is cleared when the Pacific day changes. Counters keep 7 days.
- *
- * Danger hint for unpaid 402s: read from the share-card cache only (cachedShare, filled by checks that already
- * ran). It never starts a check and spends no data credits. It shows a vague range, never the exact count or
- * which warnings, and never any private signal.
  */
 import { ptDay } from "./rugradar-counts.js";
 import { classify } from "./traffic.js";
-import { cachedShare } from "./rugradar-share.js";
 
 const MAX_IPS = 5_000;
 const DAYS_KEPT = 7;
-export const EVM_CHAINS = ["base", "bnb", "ethereum", "arbitrum"] as const;
 
 export const agentFreeCap = (): number => {
   const raw = process.env.RUGRADAR_AGENT_FREE_DAILY_CAP;
@@ -26,8 +20,8 @@ export const agentFreeCap = (): number => {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 50;
 };
 
-type Counters = { given: number; refunded: number; deniedUsed: number; deniedCap: number; skippedNonClient: number; hintsShown: number; hintsNone: number };
-const blank = (): Counters => ({ given: 0, refunded: 0, deniedUsed: 0, deniedCap: 0, skippedNonClient: 0, hintsShown: 0, hintsNone: 0 });
+type Counters = { given: number; refunded: number; deniedUsed: number; deniedCap: number; skippedNonClient: number };
+const blank = (): Counters => ({ given: 0, refunded: 0, deniedUsed: 0, deniedCap: 0, skippedNonClient: 0 });
 let day = "";
 let claims = new Map<string, number>();
 let inUse = 0; // free reports counted against today's cap (claims minus refunds)
@@ -93,23 +87,6 @@ export function agentFreeStatus(state: "available" | "used" | "cap" | "off" | "n
   if (state === "available") return "Your free report for today is available: call with a valid token and no payment to get it.";
   return "";
 }
-
-/** Vague danger range from the cache only (never runs a check, never spends credits). null when nothing is cached. */
-export function dangerHint(token: string, chain?: string): string | null {
-  const t = String(token ?? "").trim(); if (!t) return null;
-  const c = String(chain ?? "").trim().toLowerCase();
-  const chains = c ? [c] : t.startsWith("0x") ? [...EVM_CHAINS] : ["solana"];
-  for (const ch of chains) {
-    const v = cachedShare(ch, t)?.v ?? (t.startsWith("0x") ? cachedShare(ch, t.toLowerCase())?.v : undefined);
-    if (!v) continue;
-    const n = (v.warnings?.length ?? 0) + Math.max(0, Number(v.more) || 0);
-    if (n >= 3) return "RugRadar found 3 or more danger signs on this token in its last check.";
-    if (n >= 1) return "RugRadar found 1-2 danger signs on this token in its last check.";
-    return "RugRadar found no major danger signs on this token in its last check.";
-  }
-  return null;
-}
-export function noteHint(shown: boolean, now = Date.now()) { bump(shown ? "hintsShown" : "hintsNone", now); }
 
 export function agentFreeStats(now = Date.now()) {
   const d = roll(now);
