@@ -1,3 +1,4 @@
+import { agentFreeCap, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, dangerHint, noteHint, noteSkipped, refundAgentFree } from "./agent-free.js";
 import { countRugradar, countRugradarRejected, ptDay, publicChecksRun } from "./rugradar-counts.js";
 import { priceWithKey, type PriceKeyDeps } from "./price-credits.js";
 /**
@@ -675,7 +676,7 @@ const RESEARCH_DEFAULTS = { report: "$0.01", read: "$0.004", news: "$0.004", pri
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const PAY_CREDITS = "Invalid or failed calls are not charged (a used credit is refunded). With no usable credit key, the tool returns error=payment_required and the x402 Payment Required challenge for its HTTP route; pay that USDC amount, then retry the URL.";
 const PAY_X402 = "Invalid or failed calls are not charged. With no payment, the tool returns error=payment_required and the x402 Payment Required challenge for the HTTP route; pay that USDC amount, then retry the URL.";
-const FREE_NOTE = "The /rugradar website gives 1 free check every day per visitor; this MCP tool is paid.";
+const FREE_NOTE = `The /rugradar website gives 1 free check every day per visitor. Agents get 1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then the per-check price above.`;
 const OUT_ERR = {
   type: "object",
   description: "Error or payment-required result. Failed and invalid calls are not charged.",
@@ -794,7 +795,8 @@ async function mcpResearch(d: WebDeps, name: string, args: any, headerKey?: stri
   try { const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "rugradar-mcp-self (self)" }, signal: AbortSignal.timeout(5000) }); const h = r.headers.get("payment-required"); requirement = h ? JSON.parse(Buffer.from(h, "base64").toString()) : null; } catch {}
   return text({ error: "payment_required", priceUsd: spec.price, payWith: { x402: { url, method: "GET", paymentRequired: requirement }, ...(d.priceKey ? { credits: { buy: `${d.publicUrl}/credits/buy?credits=10`, use: "buy credits once, then pass api_key or header X-RugRadar-Key", creditsPerCall: d.priceKey.cost } } : {}) } }, true);
 }
-async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | undefined) {
+type McpCtx = { ip?: string; ua?: string };
+async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | undefined, ctx: McpCtx = {}) {
   if (name === "watch_token") return mcpWatch(d, args, headerKey);
   if (name === "list_watches" || name === "cancel_watch") return mcpWatchManage(d, name, args, headerKey);
   if (name === "token_price") return mcpResearch(d, name, args, headerKey);
@@ -816,11 +818,28 @@ async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | 
       catch (e) { await d.refund(key); return text({ error: String((e as Error).message ?? e) + (e instanceof RugBusyError ? ". You weren't charged." : ""), refunded: true }, true); }
     }
   }
-  // No usable key: return the live x402 payment requirement for the HTTP endpoint.
+  // No usable key: 1 free full report per agent per day (client IP, capped across agents), else the live x402 payment requirement.
+  const eligible = agentEligible("POST", ctx.ua ?? "");
+  if (!eligible) noteSkipped();
+  let freeState: "available" | "used" | "cap" | "off" | "none" = eligible ? "available" : "none";
+  if (eligible && validToken(token, chain)) {
+    const claim = claimAgentFree(ctx.ip);
+    if (claim.ok) {
+      try {
+        const full = await (d.paidCheck ?? d.rugCheck)(token, chain);
+        if (full?.error) { refundAgentFree(claim); return text({ error: String(full.message ?? full.error) + ". You weren't charged and this did not use your free report.", refunded: true }, true); }
+        primeFromLimited(limitedReport(full), token, chain);
+        return text({ ...full, tensionLine: full?.tensionLine ?? null, paidWith: "free_agent_report", freeReport: { used: true, terms: agentFreeTerms(d.priceUsd), next: "Your free report for today is used. Pay the x402 requirement or pass a RugRadar credit key for the next check.", freeLeftTodayAllAgents: agentFreeLeftToday() }, shareUrl: `${d.publicUrl}/rugradar/c/${chain}/${encodeURIComponent(token)}`, freeFacts: freeFacts(full), warnDetails: warnDetails(full) });
+      } catch (e) { refundAgentFree(claim); return text({ error: String((e as Error).message ?? e) + ". You weren't charged and this did not use your free report.", refunded: true }, true); }
+    }
+    freeState = claim.reason;
+  }
   const url = `${d.publicUrl}${route}?token=${encodeURIComponent(token)}&chain=${chain}`;
+  const hint = dangerHint(token, chain); noteHint(!!hint);
+  const freeStatus = agentFreeStatus(freeState);
   let requirement: unknown = null;
   try { const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "rugradar-mcp-self (self)" }, signal: AbortSignal.timeout(5000) }); const h = r.headers.get("payment-required"); requirement = h ? JSON.parse(Buffer.from(h, "base64").toString()) : null; } catch {}
-  return text({ error: "payment_required", priceUsd: Number(d.priceUsd), payWith: { x402: { url, method: "GET", paymentRequired: requirement }, credits: { buy: `${d.publicUrl}/credits/buy?credits=100`, use: "send header X-RugRadar-Key or pass api_key" } } }, true);
+  return text({ error: "payment_required", priceUsd: Number(d.priceUsd), freeReport: `${agentFreeTerms(d.priceUsd)}${freeStatus ? " " + freeStatus : ""}`, ...(hint ? { dangerHint: hint } : {}), payWith: { x402: { url, method: "GET", paymentRequired: requirement }, credits: { buy: `${d.publicUrl}/credits/buy?credits=100`, use: "send header X-RugRadar-Key or pass api_key" } } }, true);
 }
 
 
@@ -1001,7 +1020,7 @@ export function registerRugradarWeb(app: Express, d: WebDeps) {
       case "initialize": return reply({ result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "rugradar", title: "RugRadar", version: "1.0.0" }, instructions: `RugRadar tools: rug_check (full 0-100 safety report with authority, holder, liquidity, and creator warnings) and honeypot_check (fast sellability/honeypot check) at $${d.priceUsd}; token_price ${rp.price} (half a credit with a credit key) for USD price and 24h change; watch_token $0.05/24h or $0.10/48h; list_watches and cancel_watch are free with the same credit key. Pass a credit key (header X-RugRadar-Key or api_key); otherwise each tool returns the x402 payment requirement for its HTTP route.` } });
       case "ping": return reply({ result: {} });
       case "tools/list": return reply({ result: { tools: mcpTools(d) } });
-      case "tools/call": return reply(await mcpCall(d, m.params?.name, m.params?.arguments, req.header("x-rugradar-key")));
+      case "tools/call": return reply(await mcpCall(d, m.params?.name, m.params?.arguments, req.header("x-rugradar-key"), { ip: ipOf(req), ua: String(req.header("user-agent") ?? "") }));
       default: return reply({ error: { code: -32601, message: `method not found: ${m.method}` } });
     }
   });
