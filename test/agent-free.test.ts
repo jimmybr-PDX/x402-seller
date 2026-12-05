@@ -4,7 +4,7 @@ import fs from "node:fs";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { agentFreeMiddleware, type AgentFreeDeps } from "../src/lib/agent-free-http.js";
-import { __resetAgentFree, agentEligible, agentFreeCap, agentFreeStats, agentKey, claimAgentFree, dangerHint, refundAgentFree } from "../src/lib/agent-free.js";
+import { __resetAgentFree, agentEligible, agentFreeCap, agentFreeStats, agentKey, claimAgentFree, refundAgentFree } from "../src/lib/agent-free.js";
 import { __resetShare, primeShare } from "../src/lib/rugradar-share.js";
 import { registerRugradarWeb, __resetFree } from "../src/lib/rugradar-web.js";
 
@@ -110,22 +110,23 @@ test("paid x402 (payment header) is never intercepted and does not touch free co
   } finally { close(srv); }
 });
 
-test("danger hint: vague range from cache only, never exact, never runs a check", async () => {
+test("unpaid 402 has no danger-sign hint, even when a check is cached", async () => {
   const { srv, get } = await start();
   try {
     assert.equal((await get(`/rug-check?token=${MINT}`, "9.0.0.1")).status, 200); runs = 0; // use up the free one for this IP
-    const body = async (token: string, chain = "") => (await (await get(`/rug-check?token=${token}${chain ? `&chain=${chain}` : ""}`, "9.0.0.1")).json());
-    let j = await body(MINT2); assert.equal(j.dangerHint, undefined); // nothing cached: no hint
-    share(MINT2, 5); j = await body(MINT2); assert.equal(j.dangerHint, "RugRadar found 3 or more danger signs on this token in its last check.");
-    share(MINT2, 2); j = await body(MINT2); assert.equal(j.dangerHint, "RugRadar found 1-2 danger signs on this token in its last check.");
-    share(MINT2, 1); j = await body(MINT2); assert.match(j.dangerHint, /1-2 danger signs/);
-    share(MINT2, 0); j = await body(MINT2); assert.equal(j.dangerHint, "RugRadar found no major danger signs on this token in its last check.");
-    share(EVM, 4, "bnb"); j = await body(EVM); assert.match(j.dangerHint, /3 or more/); // 0x token without chain: looks through the EVM caches only
-    share(MINT2, 7); j = await body(MINT2); const txt = JSON.stringify(j);
-    assert.ok(!/secret warning/.test(txt) && !/\b7\b/.test(txt.replace(/0\.01/g, "")) && !/"more"|warnings"/.test(txt), "no exact count or warning titles");
-    assert.equal(runs, 0, "hints never start a check"); assert.ok(!/safe\b/i.test(j.dangerHint) || /no major/.test(j.dangerHint));
-    assert.equal(dangerHint("", "solana"), null);
-    assert.ok(agentFreeStats().today.hintsShown >= 5);
+    share(MINT2, 5); share(EVM, 4, "bnb");
+    const r1 = await get(`/rug-check?token=${MINT2}`, "9.0.0.1"); const j = await r1.json();
+    const r2 = await get(`/rug-check?token=${EVM}`, "9.0.0.1"); const evm = await r2.json();
+    const txt = JSON.stringify(j) + JSON.stringify(evm);
+    assert.equal(r1.status, 402); assert.equal(r2.status, 402);
+    assert.equal(j.dangerHint, undefined);
+    assert.equal(evm.dangerHint, undefined);
+    assert.ok(!/dangerHint|3 or more|1-2 danger|no major danger signs/i.test(txt), "no hint wording");
+    assert.match(j.freeReport, /Free report used for today/);
+    assert.equal(runs, 0, "402 path does not run a check");
+    const today = agentFreeStats().today as Record<string, unknown>;
+    assert.equal(today.hintsShown, undefined);
+    assert.equal(today.hintsNone, undefined);
   } finally { close(srv); }
 });
 
@@ -153,7 +154,7 @@ test("MCP rug_check / honeypot_check: free report once per agent, then payment_r
     fail = true; const f = await rpc("rug_check", MINT, "11.0.0.1"); assert.equal(f.result.isError, true); assert.match(f.result.structuredContent.error, /did not use your free report/);
     const a = await rpc("rug_check", MINT, "11.0.0.1"); assert.equal(a.result.isError, false); assert.equal(a.result.structuredContent.paidWith, "free_agent_report"); assert.equal(a.result.structuredContent.riskScore, 55);
     const b = await rpc("honeypot_check", MINT2, "11.0.0.1"); assert.equal(b.result.isError, true); assert.equal(b.result.structuredContent.error, "payment_required"); assert.match(b.result.structuredContent.freeReport, /Free report used for today/);
-    share(MINT2, 3); const b2 = await rpc("rug_check", MINT2, "11.0.0.1"); assert.match(b2.result.structuredContent.dangerHint, /3 or more/);
+    share(MINT2, 3); const b2 = await rpc("rug_check", MINT2, "11.0.0.1"); assert.equal(b2.result.structuredContent.error, "payment_required"); assert.equal(b2.result.structuredContent.dangerHint, undefined); assert.ok(!/3 or more|1-2 danger|no major danger signs/i.test(JSON.stringify(b2)));
     const n = calls.length; const cr = await rpc("rug_check", MINT, "11.0.0.9", "x402scan"); assert.equal(cr.result.structuredContent.error, "payment_required"); assert.equal(calls.length, n);
     const d = await rpc("rug_check", MINT2, "11.0.0.2"); assert.equal(d.result.isError, false); // a different agent
   } finally { close(srv); }
@@ -172,4 +173,8 @@ test("server wiring: separate from the web check, mounted after credit keys and 
   const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"); assert.match(readme, /RUGRADAR_AGENT_FREE_DAILY_CAP/); assert.match(readme, /1 free full report per agent per day \(up to 50 free a day across all agents\), then \$0\.01 per check/);
   const priv = /named wallet|inflow|graduation|winning wallet|known-?good|creator family|name history|coinFactory/i;
   for (const f of ["agent-free.ts", "agent-free-http.ts"]) assert.ok(!priv.test(fs.readFileSync(new URL(`../src/lib/${f}`, import.meta.url), "utf8")), f);
+  for (const f of ["agent-free.ts", "agent-free-http.ts", "rugradar-web.ts", "rugradar-skill.ts", "server.ts"]) {
+    const src = fs.readFileSync(new URL(f === "server.ts" ? "../src/server.ts" : `../src/lib/${f}`, import.meta.url), "utf8");
+    assert.ok(!/dangerHint|hintsShown|hintsNone|3 or more danger signs|1-2 danger signs|no major danger signs/.test(src), f);
+  }
 });

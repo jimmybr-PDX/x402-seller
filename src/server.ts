@@ -106,7 +106,7 @@ const CREDIT_GAP_S: number | null = 1.7; // measured 2026-10-13 (scripts/rugrada
 const CREDIT_SPEED = { creditS: 2.3, paidS: 4.0, x: 1.8 };
 const creditTip = () => (CREDIT_GAP_S ? `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) to skip the ~${CREDIT_GAP_S}s payment wait.` : `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) and send X-RugRadar-Key to skip payment on each check.`);
 const RUG_PATHS = new Set(["/rug-check", "/token-safety", "/honeypot-check"]);
-const AGENT_FREE_TEXT = `1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then ${RUG_PRICE} per check. Agents are told when their free report is used or the daily free reports run out; an unpaid 402 may also show a vague danger range (e.g. "3 or more danger signs") for tokens RugRadar checked recently.`;
+const AGENT_FREE_TEXT = `1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then ${RUG_PRICE} per check. Agents are told when their free report is used or the daily free reports run out.`;
 const SERVICE_NAME = "Agent Research Tools"; // <= 32 printable ASCII (Bazaar rule)
 // PNG: the Bazaar re-hosts PNG/JPEG icons; our SVG icon never showed up in listings
 const ICON_URL = `${PUBLIC_URL}/icon.png`;

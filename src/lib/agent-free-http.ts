@@ -2,10 +2,10 @@
  * Express middleware: 1 free full report per agent per day on the paid RugRadar HTTP routes (see agent-free.ts).
  * Runs after the credit-key middleware and before the x402 payment middleware. Requests that carry a payment
  * header are never touched (paid x402 path unchanged). Everything else gets the free report when it is still
- * available, or the normal 402 with a plain line about the free report and (from cache only) a vague danger hint.
+ * available, or the normal 402 with a plain line about the free report (used, or the day's free reports used up).
  */
 import type { NextFunction, Request, Response } from "express";
-import { isSelfFetch, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, dangerHint, noteHint, noteSkipped, refundAgentFree } from "./agent-free.js";
+import { isSelfFetch, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, noteSkipped, refundAgentFree } from "./agent-free.js";
 
 export type AgentFreeDeps = {
   paths: Set<string>;
@@ -58,13 +58,12 @@ export function agentFreeMiddleware(d: AgentFreeDeps) {
       }
       state = c.reason;
     }
-    // Normal x402 402: add the free-report line and a cache-only danger hint to the JSON body.
+    // Normal x402 402: add the free-report line (used / day's free reports used up). No result hint.
     const orig = res.json.bind(res);
     res.json = ((b: any) => {
       if (res.statusCode === 402 && b && typeof b === "object" && !Array.isArray(b) && b.error === "payment_required") {
-        const hint = dangerHint(token, chainQ); if (!self) noteHint(!!hint);
         const status = agentFreeStatus(state);
-        b = { ...b, freeReport: `${agentFreeTerms(d.priceUsd)}${status ? " " + status : ""}`, ...(hint ? { dangerHint: hint } : {}) };
+        b = { ...b, freeReport: `${agentFreeTerms(d.priceUsd)}${status ? " " + status : ""}` };
       }
       return orig(b);
     }) as typeof res.json;
