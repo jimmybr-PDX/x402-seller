@@ -2,6 +2,8 @@
  * Agent-facing RugRadar guide served at GET /skill.md and GET /agents.md
  * (Bankr, AgentCash, Claude/Cursor, OpenClaw, and other AI clients).
  */
+import { agentFreeCap } from "./agent-free.js";
+
 export const SKILL_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
 const money = (p: string) => (p.startsWith("$") ? p : `$${p}`);
@@ -21,6 +23,8 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
     "",
     `- ${p} USDC per \`/rug-check\` or \`/honeypot-check\` call via x402 (no API key, no account) on Base, Solana, and other supported x402 networks.`,
     `- Prepaid credits: \`GET ${base}/credits/buy?credits=N\` at ${p} each (1 credit = 1 rug or honeypot check). Send header \`X-RugRadar-Key\` to skip the x402 round trip.`,
+    `- 1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then ${p} per check. Call \`/rug-check\`, \`/token-safety\`, \`/honeypot-check\` or the MCP \`rug_check\` / \`honeypot_check\` with a token and no payment: the first call from your IP each day returns the full report. After that (or when the day's free reports are used up) the call returns 402 and says so. Days reset at midnight Pacific. Failed checks do not use your free report.`,
+    "- An unpaid 402 may include `dangerHint`: a vague range (\"3 or more\", \"1-2\" or \"no major danger signs\") for tokens RugRadar checked recently. It never shows the exact count or which warnings.",
     `- 1 free check every day on the web UI: ${base}/rugradar`,
     "",
     "## HTTP endpoints",

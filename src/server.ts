@@ -63,6 +63,8 @@ import { registerWalletPay, orderSecret, solUsdPublic, type PayDeps } from "./li
 import { startSales, salesStats } from "./lib/sales.js";
 import { countRugradar, rugradarStats, attachCounts } from "./lib/rugradar-counts.js";
 import { isOwnerKey } from "./lib/credits.js";
+import { agentFreeStats, agentFreeCap } from "./lib/agent-free.js";
+import { agentFreeMiddleware } from "./lib/agent-free-http.js";
 import { classify, recordRejection, recordRequest, recordPaidPayer, startTraffic, trafficStats, attachDurable, type Outcome } from "./lib/traffic.js";
 import { statsHtml } from "./lib/stats-page.js";
 import { mountTvWebhook, attachTvAlerts, holdTvAlerts } from "./lib/tv-webhook.js";
@@ -100,6 +102,7 @@ const CREDIT_GAP_S: number | null = 1.7; // measured 2026-10-13 (scripts/rugrada
 const CREDIT_SPEED = { creditS: 2.3, paidS: 4.0, x: 1.8 };
 const creditTip = () => (CREDIT_GAP_S ? `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) to skip the ~${CREDIT_GAP_S}s payment wait.` : `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) and send X-RugRadar-Key to skip payment on each check.`);
 const RUG_PATHS = new Set(["/rug-check", "/token-safety", "/honeypot-check"]);
+const AGENT_FREE_TEXT = `1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then ${RUG_PRICE} per check. Agents are told when their free report is used or the daily free reports run out; an unpaid 402 may also show a vague danger range (e.g. "3 or more danger signs") for tokens RugRadar checked recently.`;
 const SERVICE_NAME = "Agent Research Tools"; // <= 32 printable ASCII (Bazaar rule)
 // PNG: the Bazaar re-hosts PNG/JPEG icons; our SVG icon never showed up in listings
 const ICON_URL = `${PUBLIC_URL}/icon.png`;
@@ -300,7 +303,7 @@ async function main() {
     const method = req.method;
     // HEAD on a paid route: answer like GET without payment (402 + PAYMENT-REQUIRED, no body) instead of
     // running the paid handler for free. Node drops the body for HEAD requests automatically.
-    if (method === "HEAD" && req.path in PAID) req.method = "GET";
+    if (method === "HEAD" && req.path in PAID) { req.method = "GET"; res.locals.wasHead = true; }
     res.on("finish", () => {
       try {
         const paid = req.path in PAID;
@@ -371,6 +374,16 @@ async function main() {
       res.status(err instanceof SolanaInputError ? 400 : 503).json({ error: err instanceof SolanaInputError ? "invalid_input" : err instanceof RugBusyError ? "busy" : "unavailable", message: `${msg}. Your credit was refunded.`, credits_remaining: left + 1 });
     }
   });
+
+  // Dec 4: 1 free full report per agent (client IP) per day on the paid RugRadar routes, capped across all agents. Payment headers skip this.
+  app.use(agentFreeMiddleware({
+    paths: RUG_PATHS, priceUsd: usd(RUG_PRICE),
+    run: async (token, chain) => { const out = await paidRugCheck(token, chain); if (!out?.error) primeFromLimited(limitedReport(out), token, chain); return out; },
+    resolveChain: (token, chain) => resolveRugChain(token, chain),
+    decorate: (out) => ({ tensionLine: out?.tensionLine ?? null, freeFacts: freeFacts(out), warnDetails: warnDetails(out) }),
+    errorKind: (e) => (e instanceof SolanaInputError ? "input" : e instanceof RugBusyError ? "busy" : "other"),
+    tip: creditTip,
+  }));
 
   // Guard rails + accurate settlement logging (runs before payment middleware).
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -1015,7 +1028,7 @@ async function main() {
     "GET /rug-check": {
       accepts: accept(RUG_PRICE, RUG_PAY_TO_SVM, RUG_PAY_TO_EVM),
       description:
-        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for pump.fun memecoins, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 risk score, plain reasons and a buyer summary. ${perCall(RUG_PRICE)}`,
+        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for pump.fun memecoins, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 risk score, plain reasons and a buyer summary. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "RugRadar: Solana Rug Check & Token Safety Score",
       tags: ["rug check", "rug pull checker", "solana token safety", "pump.fun rug check", "honeypot check"],
@@ -1062,7 +1075,7 @@ async function main() {
         // Oct 18: agent-job-first wording for the "token safety" / "is this token safe" / "token risk score" searches, where this
         // route was missing from Bazaar's top 20 (rug-check already ranks #1 for rug queries). Oct 19: "Solana token safety" back
         // in the name/description/tags (dropping it lost that search, #7 -> out of top 20).
-        `Is this token safe to buy? Solana token safety check and token risk score for agents: call before buying, swapping or recommending a new token. Score 0-100, low/medium/high verdict and plain reasons: mint/freeze authority, liquidity, top holders, dev sold %, snipers, bundles, live sell test, creator rug history. Solana (pump.fun) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)}`,
+        `Is this token safe to buy? Solana token safety check and token risk score for agents: call before buying, swapping or recommending a new token. Score 0-100, low/medium/high verdict and plain reasons: mint/freeze authority, liquidity, top holders, dev sold %, snipers, bundles, live sell test, creator rug history. Solana (pump.fun) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "Is This Token Safe? Solana Token Safety Score (RugRadar)",
       tags: ["token safety", "is this token safe", "solana token safety", "token risk score", "memecoin safety", "token security scan"],
@@ -1106,7 +1119,7 @@ async function main() {
     "GET /honeypot-check": {
       accepts: accept(RUG_PRICE, RUG_PAY_TO_SVM, RUG_PAY_TO_EVM),
       description:
-        `${RUG_EDGE_SHORT} Honeypot check: can I sell this token? Simulated buy/sell and tax (GoPlus) on Base, BNB, Ethereum, Arbitrum; live sell quote plus freeze authority on Solana. 0-100 score. ${perCall(RUG_PRICE)}`,
+        `${RUG_EDGE_SHORT} Honeypot check: can I sell this token? Simulated buy/sell and tax (GoPlus) on Base, BNB, Ethereum, Arbitrum; live sell quote plus freeze authority on Solana. 0-100 score. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "Honeypot Check (RugRadar)",
       tags: ["honeypot check", "honeypot", "can i sell this token", "bsc honeypot check", "honeypot detector"],
@@ -1533,7 +1546,7 @@ async function main() {
   });
 
   app.get("/stats", (req, res) => {
-    const data = { service: SERVICE_NAME, generatedAt: new Date().toISOString(), ...trafficStats(Object.keys(PAID), true), rugradar: rugradarStats(), sales: salesStats() };
+    const data = { service: SERVICE_NAME, generatedAt: new Date().toISOString(), ...trafficStats(Object.keys(PAID), true), rugradar: rugradarStats(), agentFree: agentFreeStats(), sales: salesStats() };
     res.set("Cache-Control", "no-store").vary("Accept");
     const wantsHtml = req.query.view === "simple" || (req.query.format !== "json" && req.accepts(["json", "html"]) === "html");
     if (wantsHtml) res.type("html").send(statsHtml(data as Parameters<typeof statsHtml>[0], Object.keys(PAID)));
@@ -1573,9 +1586,9 @@ async function main() {
       `- GET ${PUBLIC_URL}/tx?hash=<0x hash|solana signature>  (${TX_PRICE}) — transaction lookup: status, block time, from/to, method, fee in USD, decoded token transfers (EVM chains auto-detected) or SOL/token balance changes (Solana). Optional chain=.`,
       `- GET ${PUBLIC_URL}/gas  (${GAS_PRICE}) — gas price tracker: base fee, slow/standard/fast priority fees, USD cost of a transfer, ERC-20 transfer and swap on ethereum, base, arbitrum, polygon + Solana priority fees. Optional chain=.`,
       `- GET ${PUBLIC_URL}/token?token=<symbol|address|mint>  (${TOKEN_META_PRICE}) — token metadata: name, symbol, decimals, total supply and chain from public RPC (ethereum, base, arbitrum, polygon, solana). No DEX pool required. Optional chain=. Failed calls free.`,
-      `- GET ${PUBLIC_URL}/rug-check?token=<mint|0x>  (${RUG_PRICE}) — RugRadar Solana rug check / rug pull checker (also BNB, Base, Ethereum, Arbitrum via chain=): 0-100 risk score, plain reasons, buyer summary, and 45+ data points (dev sold %, snipers, bundles, live can-you-sell, creator history). Alias: mint=. Heuristic; not financial advice. Failed calls free.`,
-      `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same RugRadar engine as /rug-check, listed for token safety / memecoin safety / honeypot search terms. Optional chain=.`,
-      `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — honeypot check: can I sell this token? Simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=.`,
+      `- GET ${PUBLIC_URL}/rug-check?token=<mint|0x>  (${RUG_PRICE}) — RugRadar Solana rug check / rug pull checker (also BNB, Base, Ethereum, Arbitrum via chain=): 0-100 risk score, plain reasons, buyer summary, and 45+ data points (dev sold %, snipers, bundles, live can-you-sell, creator history). Alias: mint=. Heuristic; not financial advice. Failed calls free. Free: ${AGENT_FREE_TEXT}`,
+      `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same RugRadar engine as /rug-check, listed for token safety / memecoin safety / honeypot search terms. Optional chain=. Same free report applies (shared, not per route).`,
+      `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — honeypot check: can I sell this token? Simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=. Same free report applies (shared, not per route).`,
       `- GET ${PUBLIC_URL}/watch?token=<solana mint>&hours=24|48&webhook=<https url>  ($0.05 for 24h, $0.10 for 48h) — RugRadar Watch + Alert: re-checked ~every 10 min; HMAC-signed webhook alert (X-RugRadar-Signature) when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+, or it can't be sold. Credit keys: POST /rugradar/watch with X-RugRadar-Key (5 / 10 credits).`,
       `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — RugRadar tools rug_check, honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /report, /read, /news, /token-safety. Agent guide: ${PUBLIC_URL}/skill.md and ${PUBLIC_URL}/agents.md; also ${PUBLIC_URL}/rugradar#agents`,
       `- GET ${PUBLIC_URL}/credits/buy?credits=N  (${RUG_PRICE} each) — RugRadar prepaid credits (1-1000): returns a secret key once; send X-RugRadar-Key to skip x402 (~1.8x faster). Balance: /credits/balance.`,

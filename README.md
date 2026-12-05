@@ -59,6 +59,7 @@ npm ci && npm run dev  # http://localhost:8402
 | `REPORT_PRICE` / `READ_PRICE` / `CHECK_PRICE` / `NEWS_PRICE` / `TOKEN_PRICE` | `$0.01` / `$0.005` / `$0.005` / `$0.005` / `$0.005` | Per-call prices |
 | `SOL_PRICE` / `BALANCE_PRICE` / `TX_PRICE` / `GAS_PRICE` | `$0.002` / `$0.003` / `$0.003` / `$0.002` | Per-call prices for `/solana-price`, `/balance`, `/tx`, `/gas` |
 | `RUG_PRICE` | `$0.01` | Per-check price for `/rug-check`, `/token-safety`, `/honeypot-check`, and `/credits/buy` (per credit) |
+| `RUGRADAR_AGENT_FREE_DAILY_CAP` | `50` | Free full reports a day for agents across all agents on `/rug-check`, `/token-safety`, `/honeypot-check` and the MCP `rug_check` / `honeypot_check`. Each agent (client IP) gets 1 per day, then $0.01 per check. `0` turns it off. Resets at midnight Pacific; separate from the web free check |
 | `NEWS_GKG_HOURS` | `24` | Hours of the GDELT GKG 15-minute news index kept in memory (0 = off). ~2.5 MB download per 15 min, ~50k headlines/day, ~60 MB RAM |
 | `NEWS_GDELT_API` | off | `1` = also query the GDELT DOC API (rate-limited; adds latency) |
 | `TRAFFIC_FILE` | `./data/traffic.json` | Where `/stats` counts are saved (every 10 min + on shutdown). `off` = memory only. Render free has no persistent disk, so counts reset on each deploy unless you mount a disk here |
@@ -118,3 +119,7 @@ and 35 daily buckets, top user agents and definitions. Memory use is a few hundr
 - `/read` and `/check` only fetch public `https` hosts (private/loopback/link-local IPs blocked, redirects re-checked, 3 MB / 15 s caps).
 
 MIT-style: use freely. No secrets in this repo; never commit `.env`.
+
+## Free report for agents
+
+1 free full report per agent per day (up to 50 free a day across all agents), then $0.01 per check. An agent is a client IP (`req.ip` behind Render's proxy; IPv6 grouped by /64). Call a RugRadar tool with a token and no payment to get it. Crawlers, HEAD requests, pingers and bots with no or bot-like user agents never get one. A failed check is refunded (it does not use the agent's free report or the daily cap). Calls with a payment header or a credit key work exactly as before. When the free report is used or the day's free reports run out, the 402 says so. For tokens checked recently (cache only, never a new check) the unpaid 402 also carries `dangerHint`, a vague range: "3 or more danger signs", "1-2 danger signs" or "no major danger signs in the last check". Free-given, refunded and denied counts are under `agentFree` in `/stats`; they reset on deploy.

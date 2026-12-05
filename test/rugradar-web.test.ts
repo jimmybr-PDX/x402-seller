@@ -77,7 +77,7 @@ test("MCP: initialize, tools/list, tools/call with credit key, and payment_requi
     assert.equal(priced.result.structuredContent.priceUsd, "$0.005");
     const paid = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "rug_check", arguments: { token: MINT } } }, { "x-rugradar-key": "rr_good" });
     assert.equal(paid.result.isError, false); assert.equal(paid.result.structuredContent.buyerSummary, "FULL"); assert.equal(paid.result.structuredContent.riskScore, 48); assert.equal(paid.result.structuredContent.credits_remaining, 1); assert.match(paid.result.structuredContent.shareUrl, /\/rugradar\/c\/solana\//);
-    const unpaid = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "honeypot_check", arguments: { token: MINT, api_key: "rr_bad" } } });
+    const unpaid = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "honeypot_check", arguments: { token: MINT, api_key: "rr_bad" } } }, { "user-agent": "x402scan" }); // crawler UA: no free agent report
     assert.equal(unpaid.result.isError, true); assert.equal(unpaid.result.structuredContent.error, "payment_required");
   } finally { srv.closeAllConnections(); srv.close(); }
 });
