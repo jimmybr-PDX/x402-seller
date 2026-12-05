@@ -20,7 +20,7 @@ test("RugRadar default price is $0.01 and edge copy matches", () => {
   assert.match(server, /"\/token-safety": RUG_PRICE/);
   assert.match(server, /"\/credits\/buy": RUG_PRICE/);
   assert.match(server, /"\/price": TOKEN_PRICE/);
-  assert.match(server, /const TOKEN_PRICE = process\.env\.TOKEN_PRICE \?\? "\$0\.001";/);
+  assert.match(server, /const TOKEN_PRICE = process\.env\.TOKEN_PRICE \?\? "\$0\.005";/);
   assert.match(server, /const GAS_PRICE = process\.env\.GAS_PRICE \?\? "\$0\.001";/);
   assert.match(server, /const NEWS_PRICE = process\.env\.NEWS_PRICE \?\? "\$0\.004";/);
   assert.match(server, /const READ_PRICE = process\.env\.READ_PRICE \?\? "\$0\.004";/);
@@ -53,7 +53,7 @@ test("rugradarAgentGuide covers endpoints, $0.01 pricing, warnings, and agent ru
   assert.match(md, /Never say or imply a token is "safe"/);
   assert.doesNotMatch(md, /token is safe to |this token is safe|considered safe/i);
   for (const bad of PRIVATE) assert.ok(!md.toLowerCase().includes(bad.toLowerCase()), bad);
-  assert.match(md, /\$0\.001/);
+  assert.match(md, /\$0\.005/);
   assert.match(md, /\$0\.05 \/ 24h, \$0\.10 \/ 48h/);
 });
 

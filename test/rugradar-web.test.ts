@@ -74,7 +74,7 @@ test("MCP: initialize, tools/list, tools/call with credit key, and payment_requi
     const priced = await rpc({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "token_price", arguments: { token: "JUP" } } });
     assert.equal(priced.result.isError, true); assert.equal(priced.result.structuredContent.error, "payment_required");
     assert.match(String(priced.result.structuredContent.payWith.x402.url), /\/price\?token=/);
-    assert.equal(priced.result.structuredContent.priceUsd, "$0.001");
+    assert.equal(priced.result.structuredContent.priceUsd, "$0.005");
     const paid = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "rug_check", arguments: { token: MINT } } }, { "x-rugradar-key": "rr_good" });
     assert.equal(paid.result.isError, false); assert.equal(paid.result.structuredContent.buyerSummary, "FULL"); assert.equal(paid.result.structuredContent.riskScore, 48); assert.equal(paid.result.structuredContent.credits_remaining, 1); assert.match(paid.result.structuredContent.shareUrl, /\/rugradar\/c\/solana\//);
     const unpaid = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "honeypot_check", arguments: { token: MINT, api_key: "rr_bad" } } });

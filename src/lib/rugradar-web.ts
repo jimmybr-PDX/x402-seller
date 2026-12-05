@@ -668,7 +668,7 @@ async function embedFor(d: WebDeps, req: Request): Promise<{ status: number; v: 
 }
 
 // ---------- MCP (streamable HTTP, JSON responses, stateless) ----------
-const RESEARCH_DEFAULTS = { report: "$0.01", read: "$0.004", news: "$0.004", price: "$0.001" };
+const RESEARCH_DEFAULTS = { report: "$0.01", read: "$0.004", news: "$0.004", price: "$0.005" };
 const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const PAY_CREDITS = "Invalid or failed calls are not charged (a used credit is refunded). With no usable credit key, the tool returns error=payment_required and the x402 Payment Required challenge for its HTTP route; pay that USDC amount, then retry the URL.";
 const PAY_X402 = "Invalid or failed calls are not charged. With no payment, the tool returns error=payment_required and the x402 Payment Required challenge for the HTTP route; pay that USDC amount, then retry the URL.";
