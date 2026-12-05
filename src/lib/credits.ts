@@ -175,7 +175,7 @@ export async function spend(key: string): Promise<number | null> {
   if (isOwnerKey(key)) return ownerTake(hashKey(key), 1);
   await initCredits();
   const r = data.keys[hashKey(key)];
-  if (!r || r.credits <= 0) return null;
+  if (!r || r.credits < 1) return null; // fractional balances (e.g. 0.5 left) cannot pay a whole credit
   r.credits -= 1; r.lastUsedAt = new Date().toISOString(); persistSoon();
   return r.credits;
 }
@@ -193,6 +193,19 @@ export async function spendN(key: string, n: number): Promise<number | null> {
   return r.credits;
 }
 export async function refundN(key: string, n: number) { if (isOwnerKey(key)) return ownerGive(hashKey(key), n); const r = data.keys[hashKey(key)]; if (r) { r.credits += n; persistSoon(); } }
+
+/** Fractional credits (1 credit = RUG_PRICE, e.g. $0.01; /price costs 0.5). Amounts are kept to 1e-6 so repeated halves never drift. All or nothing. */
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+export async function spendFrac(key: string, amount: number): Promise<number | null> {
+  if (!(amount > 0)) return null;
+  if (isOwnerKey(key)) return ownerTake(hashKey(key), amount);
+  await initCredits();
+  const r = data.keys[hashKey(key)];
+  if (!r || r.credits + 1e-9 < amount) return null;
+  r.credits = Math.max(0, r6(r.credits - amount)); r.lastUsedAt = new Date().toISOString(); persistSoon();
+  return r.credits;
+}
+export async function refundFrac(key: string, amount: number) { if (isOwnerKey(key)) return ownerGive(hashKey(key), amount); const r = data.keys[hashKey(key)]; if (r) { r.credits = r6(r.credits + amount); persistSoon(); } }
 
 /** Extra JSON documents in the same durable store (e.g. watches.json). Same repo, same serial queue as credits. */
 const docPath = (name: string) => path.join(path.dirname(file), name);

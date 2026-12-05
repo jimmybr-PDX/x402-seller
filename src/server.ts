@@ -58,11 +58,12 @@ import { createRecent } from "./lib/rugradar-recent.js";
 import { createWalletHistory } from "./lib/wallet-history.js";
 import { createWatcher, WATCH_PLANS, planOf, type Watch } from "./lib/watch.js";
 import { registerWatchRoutes, watchKeyMiddleware, watchPaidHandler, createWithCredits, watchConfig, listWatchesForKey, cancelWatchForKey, type WatchRouteDeps } from "./lib/watch-routes.js";
-import { initCredits, issueKey, issueKeyOnce, isRedeemed, revokeKey, spend, refund, balance as creditBalance, creditsStatus, canSell , spendN, refundN, loadDoc, saveDoc, saveDocs, listDocs, syncStore, loadRaw, saveStoreFiles } from "./lib/credits.js";
+import { initCredits, issueKey, issueKeyOnce, isRedeemed, revokeKey, spend, refund, balance as creditBalance, creditsStatus, canSell , spendN, refundN, spendFrac, refundFrac, loadDoc, saveDoc, saveDocs, listDocs, syncStore, loadRaw, saveStoreFiles } from "./lib/credits.js";
 import { registerWalletPay, orderSecret, solUsdPublic, type PayDeps } from "./lib/solpay.js";
 import { startSales, salesStats } from "./lib/sales.js";
 import { countRugradar, rugradarStats, attachCounts } from "./lib/rugradar-counts.js";
 import { isOwnerKey } from "./lib/credits.js";
+import { priceCredits, priceKeyMiddleware, type PriceKeyDeps } from "./lib/price-credits.js";
 import { classify, recordRejection, recordRequest, recordPaidPayer, startTraffic, trafficStats, attachDurable, type Outcome } from "./lib/traffic.js";
 import { statsHtml } from "./lib/stats-page.js";
 import { mountTvWebhook, attachTvAlerts, holdTvAlerts } from "./lib/tv-webhook.js";
@@ -95,6 +96,9 @@ const GAS_PRICE = process.env.GAS_PRICE ?? "$0.001";
 const TOKEN_META_PRICE = process.env.TOKEN_META_PRICE ?? "$0.001";
 const SEARCH_PRICE = process.env.SEARCH_PRICE ?? "$0.01";
 const RUG_PRICE = process.env.RUG_PRICE ?? "$0.01";
+// Prepaid credits for /price: 1 credit = RUG_PRICE, so /price = TOKEN_PRICE / RUG_PRICE credits (0.5 by default).
+const PRICE_CREDITS = priceCredits(TOKEN_PRICE, RUG_PRICE);
+const priceKeyDeps: PriceKeyDeps = { cost: PRICE_CREDITS, spend: spendFrac, refund: refundFrac, run: (t, c) => tokenPrice(t, c), isBadInput: (e) => e instanceof PriceInputError || e instanceof SolanaInputError };
 // Measured end-to-end gap between a paid x402 RugRadar call and a credit-key call (seconds); null until measured.
 const CREDIT_GAP_S: number | null = 1.7; // measured 2026-10-13 (scripts/rugradar-speedtest.mjs, 6 cache-free pairs, 3 tokens x 2 rounds): credit key avg 2.28 s vs paid x402 avg 4.03 s (1.77x; credits faster in 5 of 6)
 const CREDIT_SPEED = { creditS: 2.3, paidS: 4.0, x: 1.8 };
@@ -371,6 +375,10 @@ async function main() {
       res.status(err instanceof SolanaInputError ? 400 : 503).json({ error: err instanceof SolanaInputError ? "invalid_input" : err instanceof RugBusyError ? "busy" : "unavailable", message: `${msg}. Your credit was refunded.`, credits_remaining: left + 1 });
     }
   });
+
+  // Prepaid credits for /price: a valid RugRadar key pays PRICE_CREDITS (TOKEN_PRICE / RUG_PRICE = 0.5 credit by default)
+  // instead of an x402 payment. Unknown key or too little balance: normal x402 402. No key: nothing changes.
+  app.use(priceKeyMiddleware(priceKeyDeps, creditBalance, withSeeAlso));
 
   // Guard rails + accurate settlement logging (runs before payment middleware).
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -935,7 +943,7 @@ async function main() {
     "GET /price": {
       accepts: accept(TOKEN_PRICE),
       description:
-        `Crypto token price: live USD price, 24h change, total supply and FDV for any token, read onchain from DEX pools (Uniswap v3 on Ethereum, Base, Arbitrum, Polygon; Orca, Raydium, PumpSwap on Solana), so every number is verifiable. Pass token (ETH, BTC, SOL, PEPE... or contract/mint address), optional chain. Returns price, change, pools, depth, spread, confidence, block. ${perCall(TOKEN_PRICE)}`,
+        `Crypto token price: live USD price, 24h change, total supply and FDV for any token, read onchain from DEX pools (Uniswap v3 on Ethereum, Base, Arbitrum, Polygon; Orca, Raydium, PumpSwap on Solana), so every number is verifiable. Pass token (ETH, BTC, SOL, PEPE... or contract/mint address), optional chain. Returns price, change, pools, depth, spread, confidence, block. ${perCall(TOKEN_PRICE)} Or buy credits once, then call with your key.`,
       mimeType: "application/json",
       serviceName: "Crypto Token Price",
       tags: ["token price", "crypto price", "price change 24h", "onchain price", "fully diluted valuation"],
@@ -1567,7 +1575,7 @@ async function main() {
       `- GET ${PUBLIC_URL}/check?url=<https x402 endpoint>  (${CHECK_PRICE}) — x402 endpoint check + Bazaar listing audit: one unpaid probe, score, grade, prioritized fixes, Coinbase validator verdict, live Bazaar listing (30-day calls/payers, stale metadata) and search rank for its own name and tags. Optional method=GET|POST.`,
       `- GET ${PUBLIC_URL}/news?q=<keywords>  (${NEWS_PRICE}) — news search: recent headlines (outlet, link, publish time, match score) from the GDELT global news index (15-min updates), major publisher feeds and Hacker News. Optional hours=1-168 (default 72), limit=1-25 (default 10). Headlines + links only; use /read for full text.`,
       `- GET|POST ${PUBLIC_URL}/search?q=<query>  (${SEARCH_PRICE}) — web search API / SERP with page text: ranked results (title, url, domain, snippet, published) plus up to 1500 chars of cleaned main text per page, fetched live. Optional n=1-10 (default 5). POST takes JSON {"q": "...", "n": 5}. No API key; failed searches are not charged.`,
-      `- GET ${PUBLIC_URL}/price?token=<symbol|address>  (${TOKEN_PRICE}) — crypto token price read onchain: USD price + 24h change + total supply + FDV from Uniswap v3 pools (ethereum, base, arbitrum, polygon) or Orca/Raydium/PumpSwap (solana): pools, depth, cross-pool spread, confidence, block. Optional chain=. Pools under $25k depth -> 422 (not charged).`,
+      `- GET ${PUBLIC_URL}/price?token=<symbol|address>  (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with X-RugRadar-Key: buy credits once, then call with your key) — crypto token price read onchain: USD price + 24h change + total supply + FDV from Uniswap v3 pools (ethereum, base, arbitrum, polygon) or Orca/Raydium/PumpSwap (solana): pools, depth, cross-pool spread, confidence, block. Optional chain=. Pools under $25k depth -> 422 (not charged).`,
       `- GET ${PUBLIC_URL}/solana-price?token=<symbol|mint>  (${SOL_PRICE}) — Solana token price by symbol or SPL mint from Orca Whirlpool, Raydium CLMM, PumpSwap and pump.fun bonding curves (public RPC): price, pools, depth, spread, confidence, slot. Pools under $5k depth -> 422; under $25k flagged thinLiquidity.`,
       `- GET ${PUBLIC_URL}/balance?address=<0x|name.eth|solana address>  (${BALANCE_PRICE}) — wallet balance: native + major tokens with USD values on ethereum, base, arbitrum, polygon (all in one call) or Solana. Optional chain=, tokens=<comma-separated contracts or mints>.`,
       `- GET ${PUBLIC_URL}/tx?hash=<0x hash|solana signature>  (${TX_PRICE}) — transaction lookup: status, block time, from/to, method, fee in USD, decoded token transfers (EVM chains auto-detected) or SOL/token balance changes (Solana). Optional chain=.`,
@@ -1577,7 +1585,7 @@ async function main() {
       `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same RugRadar engine as /rug-check, listed for token safety / memecoin safety / honeypot search terms. Optional chain=.`,
       `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — honeypot check: can I sell this token? Simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=.`,
       `- GET ${PUBLIC_URL}/watch?token=<solana mint>&hours=24|48&webhook=<https url>  ($0.05 for 24h, $0.10 for 48h) — RugRadar Watch + Alert: re-checked ~every 10 min; HMAC-signed webhook alert (X-RugRadar-Signature) when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+, or it can't be sold. Credit keys: POST /rugradar/watch with X-RugRadar-Key (5 / 10 credits).`,
-      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — RugRadar tools rug_check, honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /report, /read, /news, /token-safety. Agent guide: ${PUBLIC_URL}/skill.md and ${PUBLIC_URL}/agents.md; also ${PUBLIC_URL}/rugradar#agents`,
+      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — RugRadar tools rug_check, honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with a credit key), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /report, /read, /news, /token-safety. Agent guide: ${PUBLIC_URL}/skill.md and ${PUBLIC_URL}/agents.md; also ${PUBLIC_URL}/rugradar#agents`,
       `- GET ${PUBLIC_URL}/credits/buy?credits=N  (${RUG_PRICE} each) — RugRadar prepaid credits (1-1000): returns a secret key once; send X-RugRadar-Key to skip x402 (~1.8x faster). Balance: /credits/balance.`,
       "",
       "## How to pay",
@@ -1625,7 +1633,7 @@ async function main() {
   app.get("/watch", watchPaidHandler(watchDeps, decodeB64Json));
   const watchTimer = setInterval(() => { track("watch checks", () => watcher.tick()).catch(() => {}); }, 30_000); watchTimer.unref?.();
   process.once("SIGTERM", () => { watcher.flush().catch(() => {}); recent.flush().catch(() => {}); walletHistory.flush().catch(() => {}); });
-  registerRugradarWeb(app, { publicUrl: PUBLIC_URL, port: PORT, priceUsd: usd(RUG_PRICE), speed: CREDIT_GAP_S ? CREDIT_SPEED : null, rugCheck: (t, c) => rugCheck(t, c), paidCheck: (t, c) => paidRugCheck(t, c), spend, refund, recent, balance: creditBalance, wallets: walletHistory, watch: { create: (k, a) => createWithCredits(watchDeps, k, a), config: () => watchConfig(watchDeps), list: (k) => listWatchesForKey(watchDeps, k), cancel: (k, id) => cancelWatchForKey(watchDeps, k, id) }, swap: swapConfig(), researchPrices: { report: REPORT_PRICE, read: READ_PRICE, news: NEWS_PRICE, price: TOKEN_PRICE } });
+  registerRugradarWeb(app, { publicUrl: PUBLIC_URL, port: PORT, priceUsd: usd(RUG_PRICE), speed: CREDIT_GAP_S ? CREDIT_SPEED : null, rugCheck: (t, c) => rugCheck(t, c), paidCheck: (t, c) => paidRugCheck(t, c), spend, refund, recent, balance: creditBalance, wallets: walletHistory, watch: { create: (k, a) => createWithCredits(watchDeps, k, a), config: () => watchConfig(watchDeps), list: (k) => listWatchesForKey(watchDeps, k), cancel: (k, id) => cancelWatchForKey(watchDeps, k, id) }, swap: swapConfig(), researchPrices: { report: REPORT_PRICE, read: READ_PRICE, news: NEWS_PRICE, price: TOKEN_PRICE }, priceKey: priceKeyDeps });
   app.get("/icon.png", (_req, res) => {
     if (!ICON_PNG) return res.redirect(302, "/icon.svg");
     res.type("image/png").set("Cache-Control", "public, max-age=86400").send(ICON_PNG);

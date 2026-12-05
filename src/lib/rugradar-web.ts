@@ -1,4 +1,5 @@
 import { countRugradar, countRugradarRejected, ptDay, publicChecksRun } from "./rugradar-counts.js";
+import { priceWithKey, type PriceKeyDeps } from "./price-credits.js";
 /**
  * RugRadar web surface: branded landing page with a free web checker (1 free limited check per visitor, limited by IP
  * and cookie), an embeddable result card (/rugradar/embed), sitemap.xml, and an MCP server (streamable HTTP, JSON responses) at /mcp.
@@ -36,6 +37,8 @@ export type WebDeps = {
   recent?: Recent; balance?: (k: string) => Promise<number | null>;
   /** Display prices for token_price (MCP) and the HTTP x402 research routes. Defaults match server.ts. */
   researchPrices?: { report: string; read: string; news: string; price: string };
+  /** Prepaid credits for token_price: a valid key pays `cost` credits (0.5 = $0.005 when 1 credit = $0.01); failed calls refund. */
+  priceKey?: PriceKeyDeps;
 };
 export const FREE_PER_VISITOR = 1;
 /** Launch promo: the one free daily check returns the full report until this time (env RUGRADAR_FULL_FREE_UNTIL overrides; default Nov 12 2026 00:00 PT = 14 days). Then it reverts to the basic free check on its own. */
@@ -581,7 +584,7 @@ curl -s -H "X-RugRadar-Key: rr_YOURKEY" "${U}/rug-check?token=${DEV_MINT}"`;
   const tools: [string, string, string][] = [
     ["rug_check", "Full rug and safety report: 0-100 score plus authority, holder, liquidity, and creator warnings (Solana incl. pump.fun, BNB, Base, Ethereum, Arbitrum)", `$${p}`],
     ["honeypot_check", "Fast sellability/honeypot check: can I sell this token?", `$${p}`],
-    ["token_price", "USD price and 24h change (not a rug or honeypot check)", rp.price],
+    ["token_price", "USD price and 24h change (not a rug or honeypot check). Buy credits once, then call with your key: half a credit per call", rp.price],
     ["watch_token", "Watch one Solana token; signed webhook alert on dev sells, liquidity drop, new mint/freeze authority, score jump, can't sell", "$0.05 / 24h, $0.10 / 48h"],
     ["list_watches", "List Watch + Alert watches started with your credit key", "free with key"],
     ["cancel_watch", "Stop one watch started with your credit key (no refund)", "free with key"],
@@ -589,7 +592,7 @@ curl -s -H "X-RugRadar-Key: rr_YOURKEY" "${U}/rug-check?token=${DEV_MINT}"`;
   const eps: [string, string][] = [
     [`GET /rug-check?token=&lt;mint|0x&gt;[&amp;chain=]`, `$${p}`], [`GET /token-safety?token=…`, `$${p}`], [`GET /honeypot-check?token=…`, `$${p}`],
     [`GET /watch?token=&lt;mint&gt;&amp;hours=24|48&amp;webhook=&lt;https url&gt;`, "$0.05 (24h) / $0.10 (48h)"], [`GET /credits/buy?credits=N`, `$${p} per credit (1-1000)`],
-    [`GET /report?q=…`, rp.report], [`GET /read?url=…`, rp.read], [`GET /news?q=…`, rp.news], [`GET /price?token=…`, rp.price],
+    [`GET /report?q=…`, rp.report], [`GET /read?url=…`, rp.read], [`GET /news?q=…`, rp.news], [`GET /price?token=…`, `${rp.price} (or half a credit with X-RugRadar-Key)`],
   ];
   const row = (cells: string[]) => `<tr>${cells.map((x) => `<td>${x}</td>`).join("")}</tr>`;
   return `<details class="fold dev agents" id="developers"><summary>For developers</summary><div id="agents">
@@ -706,7 +709,7 @@ function rugMcpTools(price: string) {
 }
 function researchMcpTools(rp: { report: string; read: string; news: string; price: string }) {
   return [
-    { name: "token_price", description: `Use for a verifiable USD price and 24h change of a token (symbol, 0x address, or Solana mint). Not a rug, honeypot, or safety report — use rug_check for the full 0-100 safety report or honeypot_check for sellability. ${rp.price} per call via x402 on GET /price?token=. No free daily check. If a symbol or 0x address exists on more than one chain, pass chain (ethereum, base, arbitrum, polygon, solana); Solana mints use solana. Unknown or unpriced tokens return an error and are not charged. ${PAY_X402}`, inputSchema: { type: "object", properties: { token: { type: "string", description: "Symbol, 0x address or Solana mint" }, chain: { type: "string", enum: ["ethereum", "base", "arbitrum", "polygon", "solana"], description: "optional: ethereum, base, arbitrum, polygon, solana. Pass it when the identifier exists on more than one chain; Solana mints use solana" } }, required: ["token"] }, outputSchema: outSchema({ priceUsd: { type: "number" }, change24hPct: { type: "number" }, token: { type: "string" }, chain: { type: "string" } }), annotations: RO },
+    { name: "token_price", description: `Use for a verifiable USD price and 24h change of a token (symbol, 0x address, or Solana mint). Not a rug, honeypot, or safety report — use rug_check for the full 0-100 safety report or honeypot_check for sellability. ${rp.price} per call via x402 on GET /price?token=, or buy credits once and pass your key (api_key or header X-RugRadar-Key): half a credit per call. No free daily check. If a symbol or 0x address exists on more than one chain, pass chain (ethereum, base, arbitrum, polygon, solana); Solana mints use solana. Unknown or unpriced tokens return an error and are not charged. ${PAY_X402} A credit key that pays for the call is refunded if the call fails.`, inputSchema: { type: "object", properties: { token: { type: "string", description: "Symbol, 0x address or Solana mint" }, api_key: { type: "string", description: "optional RugRadar credit key (or send header X-RugRadar-Key): pays half a credit per call" }, chain: { type: "string", enum: ["ethereum", "base", "arbitrum", "polygon", "solana"], description: "optional: ethereum, base, arbitrum, polygon, solana. Pass it when the identifier exists on more than one chain; Solana mints use solana" } }, required: ["token"] }, outputSchema: outSchema({ priceUsd: { type: "number" }, change24hPct: { type: "number" }, token: { type: "string" }, chain: { type: "string" } }), annotations: RO },
   ];
 }
 const TITLES: Record<string, string> = { rug_check: "Rug Check (full safety report)", honeypot_check: "Honeypot / Can I Sell Check",
@@ -768,7 +771,7 @@ async function mcpWatchManage(d: WebDeps, name: string, args: any, headerKey: st
     return text(await d.watch.cancel(key, id));
   } catch (e: any) { return text({ error: e?.code ?? "unavailable", message: String(e?.message ?? e) }, true); }
 }
-async function mcpResearch(d: WebDeps, name: string, args: any) {
+async function mcpResearch(d: WebDeps, name: string, args: any, headerKey?: string) {
   const text = (o: unknown, isError = false) => ({ result: { isError, content: [{ type: "text", text: JSON.stringify(o) }], structuredContent: o } });
   const rp = d.researchPrices ?? RESEARCH_DEFAULTS;
   const specs: Record<string, { path: string; price: string; required: [string, string]; extra?: Record<string, (a: any) => string | undefined> }> = {
@@ -781,15 +784,20 @@ async function mcpResearch(d: WebDeps, name: string, args: any) {
   if (!val) return text({ error: "bad_input", message: msg }, true);
   const q = new URLSearchParams({ [field]: val });
   if (spec.extra) for (const [k, fn] of Object.entries(spec.extra)) { const v = fn(args); if (v != null && String(v).trim()) q.set(k, String(v).trim()); }
+  const key = headerKey || (typeof args?.api_key === "string" ? args.api_key : "");
+  if (key && key.length <= 200 && name === "token_price" && d.priceKey) {
+    const r = await priceWithKey(d.priceKey, key, val, typeof args?.chain === "string" ? args.chain.trim() || undefined : undefined).catch(() => null);
+    if (r) return text(r.status === 200 ? r.body : { ...r.body, refunded: r.status !== 400 || undefined }, r.status !== 200);
+  }
   const url = `${d.publicUrl}${spec.path}?${q}`;
   let requirement: unknown = null;
   try { const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "rugradar-mcp-self (self)" }, signal: AbortSignal.timeout(5000) }); const h = r.headers.get("payment-required"); requirement = h ? JSON.parse(Buffer.from(h, "base64").toString()) : null; } catch {}
-  return text({ error: "payment_required", priceUsd: spec.price, payWith: { x402: { url, method: "GET", paymentRequired: requirement } } }, true);
+  return text({ error: "payment_required", priceUsd: spec.price, payWith: { x402: { url, method: "GET", paymentRequired: requirement }, ...(d.priceKey ? { credits: { buy: `${d.publicUrl}/credits/buy?credits=10`, use: "buy credits once, then pass api_key or header X-RugRadar-Key", creditsPerCall: d.priceKey.cost } } : {}) } }, true);
 }
 async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | undefined) {
   if (name === "watch_token") return mcpWatch(d, args, headerKey);
   if (name === "list_watches" || name === "cancel_watch") return mcpWatchManage(d, name, args, headerKey);
-  if (name === "token_price") return mcpResearch(d, name, args);
+  if (name === "token_price") return mcpResearch(d, name, args, headerKey);
   const route = ROUTE[name];
   if (!route) return { error: { code: -32602, message: `unknown tool ${name}` } };
   const token = String(args?.token ?? "").trim();
@@ -990,7 +998,7 @@ export function registerRugradarWeb(app: Express, d: WebDeps) {
     if (m.id === undefined) { res.status(202).end(); return; } // notifications
     const rp = d.researchPrices ?? RESEARCH_DEFAULTS;
     switch (m.method) {
-      case "initialize": return reply({ result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "rugradar", title: "RugRadar", version: "1.0.0" }, instructions: `RugRadar tools: rug_check (full 0-100 safety report with authority, holder, liquidity, and creator warnings) and honeypot_check (fast sellability/honeypot check) at $${d.priceUsd}; token_price ${rp.price} for USD price and 24h change; watch_token $0.05/24h or $0.10/48h; list_watches and cancel_watch are free with the same credit key. Pass a credit key (header X-RugRadar-Key or api_key); otherwise each tool returns the x402 payment requirement for its HTTP route.` } });
+      case "initialize": return reply({ result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "rugradar", title: "RugRadar", version: "1.0.0" }, instructions: `RugRadar tools: rug_check (full 0-100 safety report with authority, holder, liquidity, and creator warnings) and honeypot_check (fast sellability/honeypot check) at $${d.priceUsd}; token_price ${rp.price} (half a credit with a credit key) for USD price and 24h change; watch_token $0.05/24h or $0.10/48h; list_watches and cancel_watch are free with the same credit key. Pass a credit key (header X-RugRadar-Key or api_key); otherwise each tool returns the x402 payment requirement for its HTTP route.` } });
       case "ping": return reply({ result: {} });
       case "tools/list": return reply({ result: { tools: mcpTools(d) } });
       case "tools/call": return reply(await mcpCall(d, m.params?.name, m.params?.arguments, req.header("x-rugradar-key")));
