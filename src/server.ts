@@ -24,6 +24,8 @@ import { RUG_EDGE_SHORT } from "./lib/rug-extra.js";
  */
 
 import { startLagWatch, track } from "./lib/lag.js";
+import { leadWithDangerPaths } from "./lib/discovery-order.js";
+import { AGENTCHARTS_PROOF_BODY } from "./lib/agentcharts-proof.js";
 import { startPaper } from "./lib/paper/engine.js";
 import { background as jupBackground, jupGateStat } from "./lib/jup-gate.js";
 import { jupStat } from "./lib/rug.js";
@@ -302,7 +304,7 @@ async function main() {
   app.use(express.json());
 
   // Interest tracker (counts only; visitor = salted hash of IP+UA, raw IPs never stored).
-  const FREE_LABELS = new Set(["/", "/health", "/stats", "/stats/payments", "/examples", "/llms.txt", "/skill.md", "/agents.md", "/openapi.json", "/.well-known/x402", "/.well-known/x402.json", "/robots.txt", "/icon.svg", "/icon.png", "/favicon.ico", "/rugradar", "/credits/balance", "/sitemap.xml", "/mcp", "/rugradar/api/check", "/rugradar/api/checks", "/rugradar/api/recent"]);
+  const FREE_LABELS = new Set(["/", "/health", "/stats", "/stats/payments", "/examples", "/llms.txt", "/skill.md", "/agents.md", "/openapi.json", "/.well-known/x402", "/.well-known/x402.json", "/.well-known/agentcharts.txt", "/robots.txt", "/icon.svg", "/icon.png", "/favicon.ico", "/rugradar", "/credits/balance", "/sitemap.xml", "/mcp", "/rugradar/api/check", "/rugradar/api/checks", "/rugradar/api/recent"]);
   app.use((req: Request, res: Response, next: NextFunction) => {
     const method = req.method;
     // HEAD on a paid route: answer like GET without payment (402 + PAYMENT-REQUIRED, no body) instead of
@@ -1477,7 +1479,7 @@ async function main() {
 
   // ---------- free discovery surface ----------
   const catalog = () =>
-    (Object.keys(PAID) as PaidPath[]).map((p) => {
+    leadWithDangerPaths(Object.keys(PAID) as PaidPath[]).map((p) => {
       const r = (routes as any)[`GET ${p}`];
       return {
         method: "GET",
@@ -1675,6 +1677,10 @@ async function main() {
     llms: `${PUBLIC_URL}/llms.txt`,
     free: ["/health", "/stats", "/stats/payments", "/examples", "/a/<id>", "/llms.txt", "/skill.md", "/agents.md", "/openapi.json", "/.well-known/x402", "/robots.txt", "/rugradar", "/credits/balance"],
   });
+  // Agent Charts website proof (public claim value; not a secret)
+  app.get("/.well-known/agentcharts.txt", (_req, res) =>
+    res.set("Cache-Control", "public, max-age=300").type("text/plain").send(AGENTCHARTS_PROOF_BODY),
+  );
   // 402 Index domain verification (public SHA-256 hash of the claim token, not the token itself)
   app.get("/.well-known/402index-verify.txt", (_req, res) =>
     res.type("text/plain").send(process.env.INDEX402_VERIFY_HASH ?? "95632cdce38229948423be81cdaefe38e617bdffe5177f3ff38d3439ff63ee65"),
