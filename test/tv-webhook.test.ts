@@ -5,7 +5,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   mountTvWebhook, attachTvAlerts, resetTvAlertsForTests, flushTvAlerts,
-  parseTvAlertQuery, holdTvAlerts, tvAlertsStatus, type TvAlertStore,
+  parseTvAlertQuery, holdTvAlerts, tvAlertsStatus, tvAlertSilenceStatus,
+  usEquityMarketHours, alertSilenceThresholdSec, type TvAlertStore, type TvAlert,
 } from "../src/lib/tv-webhook.js";
 
 const SECRET = "tv-test-secret-xxxxxxxx";
@@ -148,4 +149,129 @@ test("holdTvAlerts blocks GET until released", async () => {
   release();
   const g = await pending;
   assert.equal(g.status, 200);
+});
+
+// Fixed instants for US equity hours. Dec 2026 is EST (UTC-5); Jul 2026 is EDT (UTC-4).
+const MON_0930_EST = Date.parse("2026-12-07T14:30:00.000Z"); // Mon 09:30 ET, market open
+const MON_0929_EST = Date.parse("2026-12-07T14:29:00.000Z"); // Mon 09:29 ET, before open
+const MON_1559_EST = Date.parse("2026-12-07T20:59:00.000Z"); // Mon 15:59 ET, still open
+const MON_1600_EST = Date.parse("2026-12-07T21:00:00.000Z"); // Mon 16:00 ET, closed
+const SAT_NOON_EST = Date.parse("2026-12-05T17:00:00.000Z"); // Sat 12:00 ET
+const WED_0930_EDT = Date.parse("2026-07-08T13:30:00.000Z"); // Wed 09:30 ET after DST
+const WED_0929_EDT = Date.parse("2026-07-08T13:29:00.000Z"); // Wed 09:29 ET after DST
+
+function seedAlert(receivedMs: number, id = receivedMs * 1000): TvAlert {
+  return { id, received: new Date(receivedMs).toISOString(), receivedMs, body: { seed: true } };
+}
+
+async function statusOf(url: string) {
+  const r = await fetch(`${url}/tv/alerts/status`);
+  return { status: r.status, json: await r.json() as any };
+}
+
+test("usEquityMarketHours is Mon-Fri 09:30-16:00 America/New_York, including DST", () => {
+  assert.equal(usEquityMarketHours(MON_0930_EST), true);
+  assert.equal(usEquityMarketHours(MON_0929_EST), false);
+  assert.equal(usEquityMarketHours(MON_1559_EST), true);
+  assert.equal(usEquityMarketHours(MON_1600_EST), false);
+  assert.equal(usEquityMarketHours(SAT_NOON_EST), false);
+  assert.equal(usEquityMarketHours(WED_0930_EDT), true);
+  assert.equal(usEquityMarketHours(WED_0929_EDT), false);
+  assert.equal(alertSilenceThresholdSec(MON_0930_EST), 6 * 3600);
+  assert.equal(alertSilenceThresholdSec(MON_1600_EST), 12 * 3600);
+  assert.equal(alertSilenceThresholdSec(SAT_NOON_EST), 12 * 3600);
+});
+
+test("silence uses 6h in market hours and 12h otherwise; no alerts is silent", async () => {
+  const marketNow = MON_1559_EST;
+  const offNow = MON_1600_EST;
+  assert.equal(tvAlertSilenceStatus(marketNow).silent, true);
+  assert.equal(tvAlertSilenceStatus(marketNow).lastAlertMs, null);
+  assert.equal(tvAlertSilenceStatus(marketNow).thresholdSec, 6 * 3600);
+  assert.equal(tvAlertSilenceStatus(marketNow).silentForSec, null);
+
+  const store = memStore();
+  const sevenH = marketNow - 7 * 3600_000;
+  store.files["tv-alerts-compact.jsonl"] = JSON.stringify(seedAlert(sevenH)) + "\n";
+  store.files["tv-alerts-meta.json"] = JSON.stringify({ v: 1, nextId: sevenH * 1000 + 1, savedAt: new Date(sevenH).toISOString(), savedThroughId: sevenH * 1000 }) + "\n";
+  await attachTvAlerts(store, { persistEveryMs: 0, signals: false });
+
+  const inMarket = tvAlertSilenceStatus(marketNow);
+  assert.equal(inMarket.silent, true);
+  assert.equal(inMarket.marketHours, true);
+  assert.equal(inMarket.thresholdSec, 6 * 3600);
+  assert.equal(inMarket.lastAlertMs, sevenH);
+  assert.equal(inMarket.silentForSec, 7 * 3600);
+
+  const offHours = tvAlertSilenceStatus(offNow);
+  assert.equal(offHours.silent, false);
+  assert.equal(offHours.marketHours, false);
+  assert.equal(offHours.thresholdSec, 12 * 3600);
+  assert.equal(offHours.silentForSec, 7 * 3600 + 60);
+
+  // 6h minus 1ms during market hours is not silent
+  resetTvAlertsForTests();
+  process.env.TV_WEBHOOK_SECRET = SECRET;
+  const sixH = memStore();
+  const almost = marketNow - (6 * 3600_000 - 1);
+  sixH.files["tv-alerts-compact.jsonl"] = JSON.stringify(seedAlert(almost)) + "\n";
+  sixH.files["tv-alerts-meta.json"] = JSON.stringify({ v: 1, nextId: almost * 1000 + 1, savedAt: new Date(almost).toISOString(), savedThroughId: almost * 1000 }) + "\n";
+  await attachTvAlerts(sixH, { persistEveryMs: 0, signals: false });
+  assert.equal(tvAlertSilenceStatus(marketNow).silent, false);
+
+  resetTvAlertsForTests();
+  process.env.TV_WEBHOOK_SECRET = SECRET;
+  const exactly = memStore();
+  const at6 = marketNow - 6 * 3600_000;
+  exactly.files["tv-alerts-compact.jsonl"] = JSON.stringify(seedAlert(at6)) + "\n";
+  exactly.files["tv-alerts-meta.json"] = JSON.stringify({ v: 1, nextId: at6 * 1000 + 1, savedAt: new Date(at6).toISOString(), savedThroughId: at6 * 1000 }) + "\n";
+  await attachTvAlerts(exactly, { persistEveryMs: 0, signals: false });
+  assert.equal(tvAlertSilenceStatus(marketNow).silent, true);
+
+  resetTvAlertsForTests();
+  process.env.TV_WEBHOOK_SECRET = SECRET;
+  const off12 = memStore();
+  const elevenH = offNow - 11 * 3600_000;
+  off12.files["tv-alerts-compact.jsonl"] = JSON.stringify(seedAlert(elevenH)) + "\n";
+  off12.files["tv-alerts-meta.json"] = JSON.stringify({ v: 1, nextId: elevenH * 1000 + 1, savedAt: new Date(elevenH).toISOString(), savedThroughId: elevenH * 1000 }) + "\n";
+  await attachTvAlerts(off12, { persistEveryMs: 0, signals: false });
+  assert.equal(tvAlertSilenceStatus(offNow).silent, false);
+  const at12 = offNow - 12 * 3600_000;
+  resetTvAlertsForTests();
+  process.env.TV_WEBHOOK_SECRET = SECRET;
+  const offExact = memStore();
+  offExact.files["tv-alerts-compact.jsonl"] = JSON.stringify(seedAlert(at12)) + "\n";
+  offExact.files["tv-alerts-meta.json"] = JSON.stringify({ v: 1, nextId: at12 * 1000 + 1, savedAt: new Date(at12).toISOString(), savedThroughId: at12 * 1000 }) + "\n";
+  await attachTvAlerts(offExact, { persistEveryMs: 0, signals: false });
+  assert.equal(tvAlertSilenceStatus(offNow).silent, true);
+});
+
+test("GET /tv/alerts/status needs no key, hides bodies, and leaves /tv/alerts.json auth unchanged", async () => {
+  await withServer(async (url) => {
+    const empty = await statusOf(url);
+    assert.equal(empty.status, 200);
+    assert.equal(empty.json.silent, true);
+    assert.equal(empty.json.lastAlertMs, null);
+    assert.equal(typeof empty.json.thresholdSec, "number");
+    assert.equal(typeof empty.json.marketHours, "boolean");
+    assert.ok(!("alerts" in empty.json));
+    assert.ok(!("body" in empty.json));
+
+    const p = await post(url, { symbol: "ETHUSD", pattern: "Bat" });
+    assert.equal(p.status, 200);
+    const st = await statusOf(url);
+    assert.equal(st.status, 200);
+    assert.equal(st.json.silent, false);
+    assert.equal(st.json.lastAlertMs > 0, true);
+    assert.equal(st.json.lastAlertTime, new Date(st.json.lastAlertMs).toISOString());
+    assert.ok(!("alerts" in st.json));
+    assert.ok(!String(JSON.stringify(st.json)).includes("ETHUSD"));
+
+    const bad = await get(url, {}, "wrong-length");
+    assert.equal(bad.status, 401);
+    const g = await get(url);
+    assert.equal(g.status, 200);
+    assert.equal(g.json.alerts.length, 1);
+    assert.equal(g.json.alerts[0].body.symbol, "ETHUSD");
+  });
 });
