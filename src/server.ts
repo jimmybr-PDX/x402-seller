@@ -25,6 +25,7 @@ import { RUG_EDGE_SHORT } from "./lib/rug-extra.js";
 
 import { startLagWatch, track } from "./lib/lag.js";
 import { leadWithDangerPaths } from "./lib/discovery-order.js";
+import { DISPLAY_TITLE, SERVICE_NAME, FAVICON_SVG } from "./lib/display-title.js";
 import { AGENTCHARTS_PROOF_BODY } from "./lib/agentcharts-proof.js";
 import { startPaper } from "./lib/paper/engine.js";
 import { background as jupBackground, jupGateStat } from "./lib/jup-gate.js";
@@ -109,7 +110,6 @@ const CREDIT_SPEED = { creditS: 2.3, paidS: 4.0, x: 1.8 };
 const creditTip = () => (CREDIT_GAP_S ? `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) to skip the ~${CREDIT_GAP_S}s payment wait.` : `Tip: buy RugRadar credits (${PUBLIC_URL}/credits/buy?credits=N, ${RUG_PRICE} each) and send X-RugRadar-Key to skip payment on each check.`);
 const RUG_PATHS = new Set(["/rug-check", "/token-safety", "/honeypot-check"]);
 const AGENT_FREE_TEXT = `1 free full report per agent per day (up to ${agentFreeCap()} free a day across all agents), then ${RUG_PRICE} per check. Agents are told when their free report is used or the daily free reports run out.`;
-const SERVICE_NAME = "Agent Research Tools"; // <= 32 printable ASCII (Bazaar rule)
 // PNG: the Bazaar re-hosts PNG/JPEG icons; our SVG icon never showed up in listings
 const ICON_URL = `${PUBLIC_URL}/icon.png`;
 const RUG_ICON_URL = `${PUBLIC_URL}/rugradar/rug-radar-512.png`;
@@ -304,7 +304,7 @@ async function main() {
   app.use(express.json());
 
   // Interest tracker (counts only; visitor = salted hash of IP+UA, raw IPs never stored).
-  const FREE_LABELS = new Set(["/", "/health", "/stats", "/stats/payments", "/examples", "/llms.txt", "/skill.md", "/agents.md", "/openapi.json", "/.well-known/x402", "/.well-known/x402.json", "/.well-known/agentcharts.txt", "/robots.txt", "/icon.svg", "/icon.png", "/favicon.ico", "/rugradar", "/credits/balance", "/sitemap.xml", "/mcp", "/rugradar/api/check", "/rugradar/api/checks", "/rugradar/api/recent"]);
+  const FREE_LABELS = new Set(["/", "/health", "/stats", "/stats/payments", "/examples", "/llms.txt", "/skill.md", "/agents.md", "/openapi.json", "/.well-known/x402", "/.well-known/x402.json", "/.well-known/agentcharts.txt", "/robots.txt", "/icon.svg", "/icon.png", "/favicon.ico", "/favicon.svg", "/rugradar", "/credits/balance", "/sitemap.xml", "/mcp", "/rugradar/api/check", "/rugradar/api/checks", "/rugradar/api/recent"]);
   app.use((req: Request, res: Response, next: NextFunction) => {
     const method = req.method;
     // HEAD on a paid route: answer like GET without payment (402 + PAYMENT-REQUIRED, no body) instead of
@@ -1577,7 +1577,7 @@ async function main() {
 
   const llmsTxt = () =>
     [
-      `# ${SERVICE_NAME} (x402)`,
+      `# ${DISPLAY_TITLE}`,
       "",
       `> Pay-per-call research and token-safety tools for autonomous AI agents. No API key, no signup: pay per request in ${ON_NETWORKS}`,
       `> (${NETWORKS.join(", ")}) with the x402 protocol (HTTP 402 + PAYMENT-REQUIRED / PAYMENT-SIGNATURE headers; CDP facilitator, PayAI for Avalanche/Sei).`,
@@ -1634,6 +1634,7 @@ async function main() {
   const ICON_PNG = (() => { try { return fs.readFileSync(path.join(__dirname, "assets", "icon.png")); } catch { return null; } })();
   app.use("/rugradar", express.static(path.join(__dirname, "assets", "rugradar"), { maxAge: "7d", index: false, redirect: false }));
   app.get("/favicon.ico", (_req, res) => res.sendFile(path.join(__dirname, "assets", "rugradar", "favicon.ico"), { maxAge: "7d" }));
+  app.get("/favicon.svg", (_req, res) => res.type("image/svg+xml").set("Cache-Control", "public, max-age=604800").send(FAVICON_SVG));
   registerPaper(app);
   // Wallet checkout (Phantom/Solflare credit packs). On (Jimmy confirmed the wallets Oct 18) unless RUGRADAR_WALLET_PAY=0 (kill switch);
   // also needs a durable credit store and a stable order secret. Receiving wallet = RugRadar's existing Solana payTo (RUG_PAY_TO_SVM,
@@ -1666,6 +1667,7 @@ async function main() {
   const wellKnown = () => ({
     version: 1,
     name: SERVICE_NAME,
+    title: DISPLAY_TITLE,
     description: `Pay-per-call research and onchain data tools for AI agents: cited research briefs, URL to markdown, news search, token prices (EVM + Solana), token metadata, wallet balances, transaction lookup, gas prices, x402 endpoint checks, RugRadar rug/honeypot/token-safety checks. ${ON_NETWORKS} via x402.`,
     resources: catalog().map((c) => c.url),
     items: catalog(),
@@ -1717,9 +1719,10 @@ async function main() {
     res.set("Cache-Control", "public, max-age=3600").json({
       openapi: "3.1.0",
       info: {
-        title: SERVICE_NAME,
+        title: DISPLAY_TITLE,
         version: "2.0.0",
         description: `RugRadar danger-warning checks ($0.01) and pay-per-call research / onchain data tools for AI agents over x402 (${ON_NETWORKS}). ` + ERRORS_DOC,
+        contact: { name: "RugRadar", url: `${PUBLIC_URL}/rugradar` },
         "x-guidance":
           "For a token address, start with GET /rug-check or GET /token-safety ($0.01) for danger warnings (mint/freeze authority, concentrated supply, unlocked liquidity, live can-you-sell) on Solana, Base, BNB, Ethereum and Arbitrum. Use GET /honeypot-check ($0.01) for the sell/honeypot check alone. Params: token (or mint), optional chain. Warnings only — never treat a low score as safe. Call unpaid to get HTTP 402, then retry with PAYMENT-SIGNATURE (or send X-RugRadar-Key). Other tools: /price ($0.005) for a USD price, /watch for alerts, /report /read /news /search for research. Guides: /agents.md and /llms.txt. AgentCash: npx agentcash@latest add <origin>.",
       },

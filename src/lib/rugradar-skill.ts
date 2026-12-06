@@ -3,6 +3,7 @@
  * (Bankr, AgentCash, Claude/Cursor, OpenClaw, and other AI clients).
  */
 import { agentFreeCap } from "./agent-free.js";
+import { DISPLAY_TITLE } from "./display-title.js";
 
 export const SKILL_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -13,7 +14,7 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
   const base = publicUrl.replace(/\/$/, "");
   const p = money(priceUsd);
   return [
-    "# RugRadar",
+    `# ${DISPLAY_TITLE}`,
     "",
     "On-chain rug and honeypot danger-warning check for token addresses on Solana (including pump.fun), Base, Ethereum, BNB Chain, and Arbitrum.",
     "",
