@@ -5,7 +5,8 @@
  * call for non-pump coins, and 1 getMultipleAccounts RPC call for balances. Cached 10 min per mint, concurrency capped.
  * A failed or slow lookup omits its block (never an error, never a warning, never a charge). Unlabeled wallets only.
  */
-import { rugCheck } from "./rug.js";
+import { rugCheck, isEstablished } from "./rug.js";
+import { sameBuyerFor, applySameBuyer } from "./rug-cluster.js";
 import { rpc } from "./solana.js";
 import { heliusLaunchTrades } from "./rug-helius.js";
 
@@ -14,7 +15,7 @@ const WSOL = "So11111111111111111111111111111111111111112";
 const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const UA = { "user-agent": "Mozilla/5.0 (RugRadar)", accept: "application/json" };
-const CACHE_MS = Number(process.env.RUG_PAID_CACHE_MS ?? 15 * 60_000), BUDGET_MS = Number(process.env.RUG_PAID_BUDGET_MS ?? 5200), MAX_BUSY = 3;
+const CACHE_MS = Number(process.env.RUG_PAID_CACHE_MS ?? 15 * 60_000), BUDGET_MS = Number(process.env.RUG_PAID_BUDGET_MS ?? 5200), MAX_BUSY = 3, SAME_BUYER_WAIT_MS = Number(process.env.RUG_CLUSTER_WAIT_MS ?? 4500);
 const r2 = (n: unknown, d = 2) => (n == null || n === "" || !isFinite(Number(n)) ? null : +Number(n).toFixed(d));
 let lastWarn = 0;
 const j = (u: string, ms = 2500) => fetch(u, { headers: UA, signal: AbortSignal.timeout(ms) }).then((r) => { if (!r.ok && Date.now() - lastWarn > 5000) { lastWarn = Date.now(); console.warn(`[rug-paid] ${new URL(u).host} HTTP ${r.status}`); } return r.ok ? r.json() : null; }).catch((e) => { if (Date.now() - lastWarn > 5000) { lastWarn = Date.now(); console.warn(`[rug-paid] ${new URL(u).host} ${e?.name ?? "error"}`); } return null; }) as Promise<any>;
@@ -167,5 +168,8 @@ export async function liveReport(mint: string, full: any): Promise<Record<string
 export async function paidRugCheck(token: string, chain: string, opts: { noCache?: boolean } = {}) {
   const out: any = await rugCheck(token, chain, opts);
   if (out?.chain !== "solana" || !out?.facts) return out;
-  return { ...out, liveReport: await liveReport(out.token, out) };
+  // Same-buyer-many-wallets warning (<= 22 Helius credits, cached 30 min): runs beside the live report, 4.5 s cap, background keeps going into the cache.
+  const sb = isEstablished(out.buyer, out.facts?.ageHours ?? null) ? Promise.resolve(null) : Promise.race([sameBuyerFor(out.token, Number(out.facts.supply), out.facts.ageHours ?? null), new Promise<null>((r) => setTimeout(() => r(null), SAME_BUYER_WAIT_MS).unref?.())]);
+  const [live, same] = await Promise.all([liveReport(out.token, out), sb]);
+  return { ...applySameBuyer(out, same), liveReport: live };
 }

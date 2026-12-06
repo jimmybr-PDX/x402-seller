@@ -165,6 +165,7 @@ export const WARN: Record<string, [string, string]> = {
   external_call: ["Contract calls outside code", "Outside code can change its behavior."],
   trading_cooldown: ["Trading cooldown", "Wallets must wait between trades."],
   jupiter_sus: ["Flagged as suspicious", "A major token list flags it."],
+  same_buyer: ["One buyer, many wallets", "Wallets that bought together hold a big share."],
 };
 /** Short noun phrases for the result headline ("Thin liquidity, heavy selling, and ..."). Falls back to the card title. */
 export const HEAD: Record<string, string> = {
@@ -172,7 +173,7 @@ export const HEAD: Record<string, string> = {
   holders: "a few wallets hold most coins", liquidity: "thin liquidity", age: "very new token", sell_route: "no sell route", sell_impact: "big price impact on sells",
   honeypot: "selling looks blocked", tax: "high trade tax", owner_control: "owner can pause or blacklist", unverified: "unverified contract", proxy: "contract code can change",
   lp_unlocked: "liquidity can be pulled", dev_holding: "dev holds a lot", dev_sold: "dev sold most coins", heavy_selling: "heavy selling", thin_trading: "thin trading",
-  liquidity_vs_mcap: "liquidity tiny vs market cap", liquidity_drop: "liquidity dropped fast", deployer_history: "creator's earlier tokens went bad", no_socials: "no website or socials",
+  liquidity_vs_mcap: "liquidity tiny vs market cap", liquidity_drop: "liquidity dropped fast", deployer_history: "creator's earlier tokens went bad", no_socials: "no website or socials", same_buyer: "one buyer split across many wallets",
 };
 const nfmt = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const kusd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1000 ? `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : `$${Math.round(n)}`);
@@ -184,6 +185,7 @@ export function warnDetails(full: any): Record<string, [string, string]> {
   if (on.has("heavy_selling") && sells != null) { const x = sells / Math.max(1, buys ?? 0); out.heavy_selling = [`Heavy selling: ${x >= 10 ? Math.round(x) : x.toFixed(1)} sells per buy (24h)`, `${sells.toLocaleString("en-US")} sells vs ${(buys ?? 0).toLocaleString("en-US")} buys in 24 hours.`]; }
   if (on.has("thin_trading") && vol != null) out.thin_trading = [`Thin trading: ${kusd(vol)} volume in 24h`, "24-hour volume is thin relative to the token's size."];
   if (on.has("liquidity_vs_mcap") && mcap != null && liq != null && mcap > 0) out.liquidity_vs_mcap = ["Liquidity tiny vs market cap", `Liquidity is ${kusd(liq)}, ${((liq / mcap) * 100).toFixed(2)}% of a ${kusd(mcap)} market cap.`];
+  if (on.has("same_buyer") && nfmt(b.sameBuyerSupplyPct) != null && nfmt(b.sameBuyerWallets) != null) out.same_buyer = ["One buyer, many wallets", `${nfmt(b.sameBuyerSupplyPct)}% of supply is held by ${nfmt(b.sameBuyerWallets)} wallets that bought within minutes of each other.`];
   if (on.has("deployer_history")) {
     const hp = full?.chain !== "solana" ? nfmt(b.creatorEarlierHoneypots) : null;
     if (hp != null && hp > 0) out.deployer_history = ["Creator made earlier honeypot coins", `This creator deployed ${hp} earlier honeypot token${hp === 1 ? "" : "s"}.`];
