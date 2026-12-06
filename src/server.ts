@@ -24,6 +24,7 @@ import { RUG_EDGE_SHORT } from "./lib/rug-extra.js";
  */
 
 import { startLagWatch, track } from "./lib/lag.js";
+import { leadWithDangerPaths } from "./lib/discovery-order.js";
 import { startPaper } from "./lib/paper/engine.js";
 import { background as jupBackground, jupGateStat } from "./lib/jup-gate.js";
 import { jupStat } from "./lib/rug.js";
@@ -1477,7 +1478,7 @@ async function main() {
 
   // ---------- free discovery surface ----------
   const catalog = () =>
-    (Object.keys(PAID) as PaidPath[]).map((p) => {
+    leadWithDangerPaths(Object.keys(PAID) as PaidPath[]).map((p) => {
       const r = (routes as any)[`GET ${p}`];
       return {
         method: "GET",
