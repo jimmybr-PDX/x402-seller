@@ -40,6 +40,8 @@ export type WebDeps = {
   researchPrices?: { report: string; read: string; news: string; price: string };
   /** Prepaid credits for token_price: a valid key pays `cost` credits (0.5 = $0.005 when 1 credit = $0.01); failed calls refund. */
   priceKey?: PriceKeyDeps;
+  /** Batch danger check (optional): MCP tool rug_check_batch, up to `max` tokens per call. */
+  batch?: { max: number; call: (args: any, headerKey: string | undefined) => Promise<any> };
 };
 export const FREE_PER_VISITOR = 1;
 /** Launch promo: the one free daily check returns the full report until this time (env RUGRADAR_FULL_FREE_UNTIL overrides; default Nov 12 2026 00:00 PT = 14 days). Then it reverts to the basic free check on its own. */
@@ -713,7 +715,10 @@ function researchMcpTools(rp: { report: string; read: string; news: string; pric
     { name: "token_price", description: `Use for a verifiable USD price and 24h change of a token (symbol, 0x address, or Solana mint). Not a rug, honeypot, or safety report — use rug_check for the full 0-100 safety report or honeypot_check for sellability. ${rp.price} per call via x402 on GET /price?token=, or buy credits once and pass your key (api_key or header X-RugRadar-Key): half a credit per call. No free daily check. If a symbol or 0x address exists on more than one chain, pass chain (ethereum, base, arbitrum, polygon, solana); Solana mints use solana. Unknown or unpriced tokens return an error and are not charged. ${PAY_X402} A credit key that pays for the call is refunded if the call fails.`, inputSchema: { type: "object", properties: { token: { type: "string", description: "Symbol, 0x address or Solana mint" }, api_key: { type: "string", description: "optional RugRadar credit key (or send header X-RugRadar-Key): pays half a credit per call" }, chain: { type: "string", enum: ["ethereum", "base", "arbitrum", "polygon", "solana"], description: "optional: ethereum, base, arbitrum, polygon, solana. Pass it when the identifier exists on more than one chain; Solana mints use solana" } }, required: ["token"] }, outputSchema: outSchema({ priceUsd: { type: "number" }, change24hPct: { type: "number" }, token: { type: "string" }, chain: { type: "string" } }), annotations: RO },
   ];
 }
-const TITLES: Record<string, string> = { rug_check: "Rug Check (full safety report)", honeypot_check: "Honeypot / Can I Sell Check",
+const batchTool = (b: NonNullable<WebDeps["batch"]>, p: string) => ({ name: "rug_check_batch", description: `Use to danger-check several tokens in one call (1-${b.max}; Solana mints and 0x contracts, mixed chains allowed): per token a 0-100 risk score, risk level, plain danger warnings and can-you-sell, in the same order you sent them. $${p} per unique token (so ${b.max} tokens = $${(Number(p) * b.max).toFixed(2)}); pass a RugRadar credit key (api_key or header X-RugRadar-Key) for 1 credit per token, or pay the x402 requirement for POST /rug-check/batch. All or nothing: if any token cannot be checked the whole batch is not charged and finished results are still returned. Danger warnings only; a low score is never a safety guarantee. For one token with the full report, use rug_check.`,
+  inputSchema: { type: "object", properties: { tokens: { type: "array", minItems: 1, maxItems: b.max, items: { type: "string" }, description: `1-${b.max} Solana mints or EVM 0x token contracts` }, chain: { type: "string", enum: CHAINS, description: "Optional chain for every token; omit to auto-detect (Solana mints = solana, 0x = auto-detected EVM chain)" }, api_key: { type: "string", description: "optional RugRadar credit key (or send header X-RugRadar-Key)" } }, required: ["tokens"] },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } });
+const TITLES: Record<string, string> = { rug_check_batch: "Rug Check, Several Tokens at Once", rug_check: "Rug Check (full safety report)", honeypot_check: "Honeypot / Can I Sell Check",
   token_price: "Token USD Price", watch_token: "Start Token Watch + Alert", list_watches: "List My Token Watches", cancel_watch: "Cancel a Token Watch" };
 const EXAMPLES: Record<string, Record<string, unknown[]>> = {
   rug_check: { token: [EXAMPLE_MINT, "0x532f27101965dd16442E59d40670FaF5eBB142E4"], chain: ["solana", "base"] }, honeypot_check: { token: ["0x532f27101965dd16442E59d40670FaF5eBB142E4"], chain: ["base"] },
@@ -737,7 +742,7 @@ function decorate(t: any) {
 }
 function mcpTools(d: WebDeps) {
   const watch = d.watch ? [WATCH_TOOL, ...(d.watch.list ? [LIST_WATCHES_TOOL] : []), ...(d.watch.cancel ? [CANCEL_WATCH_TOOL] : [])] : [];
-  return [...rugMcpTools(d.priceUsd), ...researchMcpTools(d.researchPrices ?? RESEARCH_DEFAULTS), ...watch].map(decorate);
+  return [...rugMcpTools(d.priceUsd), ...(d.batch ? [batchTool(d.batch, d.priceUsd)] : []), ...researchMcpTools(d.researchPrices ?? RESEARCH_DEFAULTS), ...watch].map(decorate);
 }
 const WATCH_TOOL = { name: "watch_token", description: "Use to start a Watch + Alert on one Solana token, not for a one-shot check (use rug_check for a full safety report, or honeypot_check for sellability). hours=24 costs $0.05 (5 credits); hours=48 costs $0.10 (10 credits); hours defaults to 24. Re-checked about every 10 min; signed webhook alert when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+ points, or it can't be sold. Each call starts a new paid watch (not idempotent) and returns watchId, expiry, and destination. To see or stop watches started with your credit key, use list_watches or cancel_watch. Pass a RugRadar credit key (api_key or header X-RugRadar-Key); without one the tool returns the x402 payment requirement for GET /watch. telegram_chat_id is not available yet — use webhook_url for signed JSON POST alerts. Invalid or failed creates are not charged. No free daily check on this tool.",
   inputSchema: { type: "object", properties: { token: { type: "string", description: "Solana mint address (this tool is Solana only)" }, hours: { type: "string", enum: ["24", "48"], description: "default 24. 24 = $0.05 (5 credits); 48 = $0.10 (10 credits)" }, webhook_url: { type: "string", description: "https URL for signed JSON POST alerts" }, telegram_chat_id: { type: "string", description: "Telegram chat id (not available yet; use webhook_url)" }, api_key: { type: "string", description: "RugRadar credit key (or header X-RugRadar-Key)" } }, required: ["token"] },
@@ -800,6 +805,7 @@ async function mcpCall(d: WebDeps, name: string, args: any, headerKey: string | 
   if (name === "watch_token") return mcpWatch(d, args, headerKey);
   if (name === "list_watches" || name === "cancel_watch") return mcpWatchManage(d, name, args, headerKey);
   if (name === "token_price") return mcpResearch(d, name, args, headerKey);
+  if (name === "rug_check_batch" && d.batch) return d.batch.call(args, headerKey);
   const route = ROUTE[name];
   if (!route) return { error: { code: -32602, message: `unknown tool ${name}` } };
   const token = String(args?.token ?? "").trim();

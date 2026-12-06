@@ -54,6 +54,7 @@ import { WalletInputError, walletBalances } from "./lib/wallet.js";
 import { TxInputError, txLookup } from "./lib/tx.js";
 import { GasInputError, gasNow } from "./lib/gas.js";
 import { paidRugCheck } from "./lib/rug-paid.js";
+import { parseBatchInput, batchCount, batchPrice, validateItems, runBatch, batchBody, runBatchWithCredits, mcpRugBatch, BATCH_MAX } from "./lib/rug-batch.js";
 import { rugCheck, RugBusyError, flaggedWallets } from "./lib/rug.js";
 import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails, resolveRugChain } from "./lib/rugradar-web.js";
 import { createRecent } from "./lib/rugradar-recent.js";
@@ -195,15 +196,17 @@ const PAID = {
   "/rug-check": RUG_PRICE,
   "/token-safety": RUG_PRICE,
   "/honeypot-check": RUG_PRICE,
+  "/rug-check/batch": RUG_PRICE, // per token; actual price = RUG_PRICE x unique tokens (see priceFor), max BATCH_MAX tokens
   "/credits/buy": RUG_PRICE,
   "/watch": "$0.05", // 24h; 48h = $0.10 (see priceFor)
 } as const;
 /** Paid paths that also accept POST (JSON body). */
-const POST_OK = new Set<string>(["/search"]);
+const POST_OK = new Set<string>(["/search", "/rug-check/batch"]);
 type PaidPath = keyof typeof PAID;
 /** Actual price of this request (for the daily spend cap and settlement log): /watch by plan, /credits/buy by count. */
 function priceFor(p: PaidPath, req: Request): string {
   if (p === "/watch") return `$${WATCH_PLANS[planOf(req.query.hours ?? "24") ?? "24"].priceUsd}`;
+  if (p === "/rug-check/batch") return batchPrice(batchCount(req.body, req.query as Record<string, unknown>), RUG_PRICE);
   if (p === "/credits/buy") { const n = Math.floor(Number(req.query.credits ?? 1)); return `$${((Number.isFinite(n) && n >= 1 && n <= 1000 ? n : 1) * parsePriceUsd(RUG_PRICE)).toFixed(2)}`; }
   return PAID[p];
 }
@@ -378,6 +381,23 @@ async function main() {
       await refund(key);
       const msg = err instanceof Error ? err.message : String(err);
       res.status(err instanceof SolanaInputError ? 400 : 503).json({ error: err instanceof SolanaInputError ? "invalid_input" : err instanceof RugBusyError ? "busy" : "unavailable", message: `${msg}. Your credit was refunded.`, credits_remaining: left + 1 });
+    }
+  });
+
+  // Batch danger check with a credit key: 1 credit per unique token, all refunded unless the whole batch succeeds.
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    const key = req.header("x-rugradar-key");
+    if (!key || req.path !== "/rug-check/batch" || (req.method !== "GET" && req.method !== "POST")) return next();
+    try {
+      const r = await runBatchWithCredits(key, parseBatchInput(req.body, req.query as Record<string, unknown>), { spendN, refundN });
+      if (r.kind === "no_credits") { res.set("X-RugRadar-Credits", "0"); return next(); } // empty/unknown key or too few credits: normal x402 402
+      if (r.kind === "bad") { res.status(400).json({ error: "bad_input", message: `${r.message}. No credits were spent.` }); return; }
+      const body: any = batchBody(r.outcome, RUG_PRICE, creditTip());
+      if (r.outcome.status === 200) { res.set("X-RugRadar-Credits", String(r.left)).json({ ...body, paidWith: "credits", credits_remaining: r.left }); return; }
+      if (r.outcome.status === 503) res.set("Retry-After", "5");
+      res.set("X-RugRadar-Credits", String(r.left)).status(r.outcome.status).json({ ...body, message: body.message.replace("was not charged", "was not charged; your credits were refunded"), credits_remaining: r.left });
+    } catch (err) {
+      res.status(503).set("Retry-After", "5").json({ error: "busy", message: `${err instanceof Error ? err.message : "Batch checks are busy"}. No credits were spent.` });
     }
   });
 
@@ -630,6 +650,39 @@ async function main() {
   pinAnswer("example-mcp", reportExample); // the permalink shown in the /report example resolves
 
   const strArr = { type: "array", items: { type: "string" } };
+  // Batch danger check: price = RUG_PRICE x unique tokens (1..BATCH_MAX), read from the request (query tokens= or JSON body).
+  const batchExample = { product: "RugRadar", batch: true, count: 2, priceUsd: 0.02, results: [{ ok: true, token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", chain: "solana", riskScore: 40, riskLevel: "medium", confidence: "high", verdict: "Some high-risk patterns found.", tensionLine: null, reasons: ["Mint authority is still active: more tokens can be created.", "Freeze authority is still active."], canSell: true, cached: false }, { ok: true, token: "0x532f27101965dd16442E59d40670FaF5eBB142E4", chain: "base", riskScore: 5, riskLevel: "low", confidence: "high", verdict: "No major high-risk patterns found.", tensionLine: null, reasons: [], canSell: true, cached: false }], summary: { highRisk: 0, mediumRisk: 1, lowRisk: 1, highestRisk: { token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", chain: "solana", riskScore: 40 } }, note: "Danger warnings only: a low score is not a safety guarantee and never a buy signal." };
+  const batchOutSchema = { properties: { product: { type: "string" }, batch: { type: "boolean" }, count: { type: "integer" }, priceUsd: { type: "number" }, results: { type: "array", items: { type: "object", properties: { ok: { type: "boolean" }, token: { type: "string" }, chain: { type: "string" }, riskScore: { type: "integer", minimum: 0, maximum: 100 }, riskLevel: { type: "string", enum: ["low", "medium", "high"] }, confidence: { type: ["string", "null"] }, verdict: { type: ["string", "null"] }, reasons: { type: "array", items: { type: "string" } }, canSell: { type: ["boolean", "string", "null"] }, cached: { type: "boolean" } } } }, summary: { type: "object" } }, required: ["results", "summary"] };
+  const batchRoute = (post: boolean) => ({
+    accepts: NETWORKS.map((network) => ({
+      scheme: "exact",
+      price: (ctx: any) => batchPrice(batchCount(ctx?.adapter?.getBody?.(), ctx?.adapter?.getQueryParams?.() ?? {}), RUG_PRICE),
+      network,
+      payTo: NETWORK_INFO[network]!.family === "svm" ? RUG_PAY_TO_SVM : RUG_PAY_TO_EVM,
+      maxTimeoutSeconds: 300,
+    })),
+    description: `${RUG_EDGE_SHORT} RugRadar batch danger check: 1-${BATCH_MAX} token addresses in one call (Solana, Base, BNB, Ethereum, Arbitrum), ${RUG_PRICE} per unique token (price follows the count). Per token: 0-100 danger score, risk level, plain warnings, can-you-sell. All or nothing: failed batches are free.`,
+    mimeType: "application/json",
+    serviceName: "RugRadar Batch: Check Many Tokens for Rug Risk",
+    tags: ["batch rug check", "bulk token safety", "multi token danger check", "rug check api", "honeypot check"],
+    iconUrl: RUG_ICON_URL,
+    extensions: {
+      ...declareDiscoveryExtension({
+        ...(post ? { method: "POST", bodyType: "json" } : {}),
+        input: post ? { tokens: ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "0x532f27101965dd16442E59d40670FaF5eBB142E4"] } : { tokens: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,0x532f27101965dd16442E59d40670FaF5eBB142E4" },
+        inputSchema: {
+          properties: {
+            tokens: post
+              ? { type: "array", minItems: 1, maxItems: BATCH_MAX, items: { type: "string", minLength: 32, maxLength: 44 }, description: `1-${BATCH_MAX} Solana mints or 0x token contracts (price = ${RUG_PRICE} x unique tokens)` }
+              : { type: "string", description: `Comma-separated token addresses, 1-${BATCH_MAX} (price = ${RUG_PRICE} x unique tokens)` },
+            chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "optional chain for all tokens; omit to auto-detect (Solana mints = solana, 0x = detected EVM chain)" },
+          },
+          required: ["tokens"],
+        },
+        output: { example: batchExample, schema: batchOutSchema },
+      } as any),
+    },
+  });
   const routes = {
     "GET /report": {
       accepts: accept(REPORT_PRICE),
@@ -1169,6 +1222,8 @@ async function main() {
         }),
       },
     },
+    "GET /rug-check/batch": batchRoute(false),
+    "POST /rug-check/batch": batchRoute(true),
     "GET /watch": {
       accepts: NETWORKS.map((network) => ({
         scheme: "exact",
@@ -1422,6 +1477,7 @@ async function main() {
       whatYouGet: r.description,
       charged: "Only when the call succeeds (HTTP 2xx). Failed calls are free.",
       howToPay: `x402 v2: decode the base64 JSON in this response's PAYMENT-REQUIRED header (one accepts entry per network: ${NETWORK_NAMES.join(", ")}; USDC), sign with any x402 client (e.g. @x402/fetch wrapFetchWithPayment), then retry the same request with the PAYMENT-SIGNATURE header.`,
+      ...(path === "/rug-check/batch" ? { priceNote: `${RUG_PRICE} per unique token (1-${BATCH_MAX} tokens); the PAYMENT-REQUIRED header carries the exact total for the tokens you sent.` } : {}),
       exampleInput: info.input?.queryParams ?? info.input?.body ?? null,
       exampleOutput: info.output?.example ?? null,
       ...(RUG_PATHS.has(path) ? { credits: creditTip(), creditKey: `Repeat use: buy credits once (${PUBLIC_URL}/credits/buy?credits=10, paid via x402) to get a key, then send header X-RugRadar-Key: <key> on each call instead of paying per request.` } : {}),
@@ -1488,6 +1544,7 @@ async function main() {
         price: PAID[p],
         priceUsd: parsePriceUsd(PAID[p]),
         ...(p === "/watch" ? { prices: { "hours=24": "$0.05", "hours=48": "$0.10" }, priceNote: "24h watch $0.05, 48h watch $0.10 (hours=24|48)" } : {}),
+        ...(p === "/rug-check/batch" ? { priceNote: `${RUG_PRICE} per unique token, 1-${BATCH_MAX} tokens per call (also POST with a JSON tokens array); total = tokens x ${RUG_PRICE}` } : {}),
         ...(p === "/credits/buy" ? { priceNote: `${RUG_PRICE} per credit; total = credits x ${RUG_PRICE}` } : {}),
         network: NETWORKS[0],
         networks: NETWORKS,
@@ -1587,7 +1644,8 @@ async function main() {
       `- GET ${PUBLIC_URL}/rug-check?token=<mint|0x>  (${RUG_PRICE}) — 0-100 danger-warning report on Solana, Base, BNB, Ethereum and Arbitrum (chain=; 0x addresses auto-detect). Flags mint/freeze authority, concentrated supply, unlocked liquidity, live can-you-sell, taxes/fees. Alias: mint=. Warnings only — never a buy signal. Failed calls free. Free: ${AGENT_FREE_TEXT}`,
       `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same engine as /rug-check (same price, same daily free report; not an extra free call). Optional chain=.`,
       `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — sellability / honeypot check: simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=. Same daily free report (shared, not per route).`,
-      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — rug_check and honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with a credit key), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /token-safety and the research tools below. Agent guide: ${PUBLIC_URL}/agents.md (same as /skill.md).`,
+      `- POST ${PUBLIC_URL}/rug-check/batch  body {"tokens":["<mint|0x>", ...]}  (${RUG_PRICE} per unique token, 1-${BATCH_MAX} tokens; also GET ?tokens=a,b,c) — danger-check several tokens in one call: score, level, plain warnings and can-you-sell per token (optional chain= or per-token {token,chain}). All or nothing: if any token cannot be checked the call is not charged and finished results still come back. Credit key: 1 credit per token. MCP: rug_check_batch.`,
+      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — rug_check and honeypot_check (${RUG_PRICE} each), rug_check_batch (${RUG_PRICE} per token), token_price (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with a credit key), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /token-safety and the research tools below. Agent guide: ${PUBLIC_URL}/agents.md (same as /skill.md).`,
       `- GET ${PUBLIC_URL}/credits/buy?credits=N  (${RUG_PRICE} each) — prepaid credits (1-1000); send X-RugRadar-Key to skip x402. Balance: /credits/balance.`,
       `- GET ${PUBLIC_URL}/watch?token=<solana mint>&hours=24|48&webhook=<https url>  ($0.05 for 24h, $0.10 for 48h) — re-checked ~every 10 min; HMAC-signed webhook (X-RugRadar-Signature) when mint/freeze authority appears, liquidity drops 30%+, or it can't be sold. Credit keys: POST /rugradar/watch with X-RugRadar-Key (5 / 10 credits).`,
       `Discover: ${PUBLIC_URL}/openapi.json (canonical for AgentCash / x402scan), ${PUBLIC_URL}/llms.txt, ${PUBLIC_URL}/.well-known/x402 (legacy). After this origin is live: npx agentcash@latest add ${PUBLIC_URL}`,
@@ -1650,7 +1708,7 @@ async function main() {
   app.get("/watch", watchPaidHandler(watchDeps, decodeB64Json));
   const watchTimer = setInterval(() => { track("watch checks", () => watcher.tick()).catch(() => {}); }, 30_000); watchTimer.unref?.();
   process.once("SIGTERM", () => { watcher.flush().catch(() => {}); recent.flush().catch(() => {}); walletHistory.flush().catch(() => {}); });
-  registerRugradarWeb(app, { publicUrl: PUBLIC_URL, port: PORT, priceUsd: usd(RUG_PRICE), speed: CREDIT_GAP_S ? CREDIT_SPEED : null, rugCheck: (t, c) => rugCheck(t, c), paidCheck: (t, c) => paidRugCheck(t, c), spend, refund, recent, balance: creditBalance, wallets: walletHistory, watch: { create: (k, a) => createWithCredits(watchDeps, k, a), config: () => watchConfig(watchDeps), list: (k) => listWatchesForKey(watchDeps, k), cancel: (k, id) => cancelWatchForKey(watchDeps, k, id) }, swap: swapConfig(), researchPrices: { report: REPORT_PRICE, read: READ_PRICE, news: NEWS_PRICE, price: TOKEN_PRICE }, priceKey: priceKeyDeps });
+  registerRugradarWeb(app, { publicUrl: PUBLIC_URL, port: PORT, priceUsd: usd(RUG_PRICE), batch: { max: BATCH_MAX, call: (args, key) => mcpRugBatch(args, key, { publicUrl: PUBLIC_URL, priceUnit: RUG_PRICE, credits: { spendN, refundN } }) }, speed: CREDIT_GAP_S ? CREDIT_SPEED : null, rugCheck: (t, c) => rugCheck(t, c), paidCheck: (t, c) => paidRugCheck(t, c), spend, refund, recent, balance: creditBalance, wallets: walletHistory, watch: { create: (k, a) => createWithCredits(watchDeps, k, a), config: () => watchConfig(watchDeps), list: (k) => listWatchesForKey(watchDeps, k), cancel: (k, id) => cancelWatchForKey(watchDeps, k, id) }, swap: swapConfig(), researchPrices: { report: REPORT_PRICE, read: READ_PRICE, news: NEWS_PRICE, price: TOKEN_PRICE }, priceKey: priceKeyDeps });
   app.get("/icon.png", (_req, res) => {
     if (!ICON_PNG) return res.redirect(302, "/icon.svg");
     res.type("image/png").set("Cache-Control", "public, max-age=86400").send(ICON_PNG);
@@ -1889,6 +1947,20 @@ async function main() {
             responses: { "200": { description: "Risk score and buyer signals", content: { "application/json": { schema: r["GET /rug-check"].extensions.bazaar.schema.properties.output.properties.example, example: r["GET /rug-check"].extensions.bazaar.info.output.example } } }, ...errs },
           },
         },
+        "/rug-check/batch": (() => {
+          const op = (post: boolean) => ({
+            operationId: post ? "rugCheckBatchPost" : "rugCheckBatch",
+            summary: `RugRadar batch: danger-check 1-${BATCH_MAX} tokens in one call`,
+            description: r["GET /rug-check/batch"].description,
+            tags: ["RugRadar"],
+            ...(post
+              ? { requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { tokens: { type: "array", minItems: 1, maxItems: BATCH_MAX, items: { type: "string", minLength: 32, maxLength: 44 } }, chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] } }, required: ["tokens"] } } } } }
+              : { parameters: [qp("tokens", { type: "string" }, true, `Comma-separated token addresses (1-${BATCH_MAX})`), qp("chain", { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"] }, false, "Optional chain for all tokens; omit to auto-detect")] }),
+            "x-payment-info": { ...payRug(RUG_PRICE)["x-payment-info"], price: { mode: "dynamic", currency: "USD", min: usd(RUG_PRICE), max: String(+(Number(usd(RUG_PRICE)) * BATCH_MAX).toFixed(6)), note: `${RUG_PRICE} per unique token x number of tokens (1-${BATCH_MAX})` } },
+            responses: { "200": { description: "Per-token danger report", content: { "application/json": { schema: r["POST /rug-check/batch"].extensions.bazaar.schema.properties.output.properties.example, example: r["POST /rug-check/batch"].extensions.bazaar.info.output.example } } }, ...errs },
+          });
+          return { get: op(false), post: op(true) };
+        })(),
         "/token-safety": {
           get: {
             operationId: "tokenSafety",
@@ -2094,6 +2166,22 @@ async function main() {
       }
     };
   const qs = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  // Batch danger check (x402 or credit key above): validate first, then one worker pool; any failed token = uncharged 4xx/5xx with the finished results.
+  const batchHandler = async (req: Request, res: Response) => {
+    res.locals.paidHandlerRan = true;
+    const input = parseBatchInput(req.body, req.query as Record<string, unknown>), bad = validateItems(input.items);
+    if (bad) { res.status(400).json({ error: "bad_input", message: `${bad}. You were not charged.` }); return; }
+    try {
+      const out = await runBatch(input.items);
+      if (out.status === 503) res.set("Retry-After", "5");
+      res.status(out.status).json(batchBody(out, RUG_PRICE, creditTip()));
+    } catch (err) {
+      if (!(err instanceof RugBusyError)) console.warn(`[${req.path}] ${String(err instanceof Error ? err.message : err).slice(0, 200)}`);
+      res.status(503).set("Retry-After", "5").json({ error: "busy", message: "Batch checks are busy. You weren't charged; retry in a few seconds." });
+    }
+  };
+  app.get("/rug-check/batch", batchHandler);
+  app.post("/rug-check/batch", batchHandler);
 
   app.get("/credits/buy", async (req, res) => {
     res.locals.paidHandlerRan = true;
