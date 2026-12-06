@@ -28,7 +28,7 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
     "",
     "## HTTP endpoints",
     "",
-    `- \`GET ${base}/rug-check?token=<address>&chain=<solana|base|ethereum|bnb|arbitrum>\` (${p}) — full 0-100 danger-warning report (authority, holders, liquidity, sellability, taxes/fees, creator launch history). Same engine also at \`/token-safety\`.`,
+    `- \`GET ${base}/rug-check?token=<address>&chain=<solana|base|ethereum|bnb|arbitrum>\` (${p}) — full 0-100 danger-warning report (mint/freeze authority, holders, liquidity, sellability, taxes/fees). Same engine also at \`/token-safety\`.`,
     `- \`GET ${base}/honeypot-check?token=<address>&chain=<chain>\` (${p}) — fast sellability / honeypot check.`,
     `- \`GET ${base}/price?token=<address>\` ($0.005, or half a credit with \`X-RugRadar-Key\`) — USD price and 24h change.`,
     `- \`GET ${base}/watch?token=<solana-mint>&hours=24&webhook=<https-url>\` ($0.05 / 24h, $0.10 / 48h) — re-check a Solana token and send a signed webhook on material warning changes.`,
@@ -48,7 +48,7 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
     "",
     "## Warnings checked",
     "",
-    "Mint authority, freeze authority, concentrated supply, dev bag / dev sells, unlocked liquidity, honeypot / sellability, taxes and fees, creator launch history.",
+    "Mint authority, freeze authority, concentrated supply, dev bag / dev sells, unlocked liquidity, honeypot / sellability, taxes and fees.",
     "",
     "## Rules for agents",
     "",
@@ -57,7 +57,9 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
     "- Say \"token address\", not \"CA\".",
     "- Do not mention or invent private detection methods.",
     "",
-    `More: ${base}/llms.txt · ${base}/openapi.json · ${base}/rugradar#agents`,
+    `AgentCash (after this origin is live): npx agentcash@latest add ${base} — discovers /openapi.json (canonical) and /llms.txt. /.well-known/x402 remains for older clients.`,
+    "",
+    `More: ${base}/llms.txt · ${base}/openapi.json · ${base}/.well-known/x402 · ${base}/rugradar#agents`,
     "",
   ].join("\n");
 }
