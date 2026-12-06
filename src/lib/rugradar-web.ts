@@ -1,4 +1,5 @@
 import { agentFreeCap, agentEligible, agentFreeLeftToday, agentFreeStatus, agentFreeTerms, claimAgentFree, noteSkipped, refundAgentFree } from "./agent-free.js";
+import { DISPLAY_TITLE } from "./display-title.js";
 import { countRugradar, countRugradarRejected, ptDay, publicChecksRun } from "./rugradar-counts.js";
 import { priceWithKey, type PriceKeyDeps } from "./price-credits.js";
 /**
@@ -521,7 +522,7 @@ function page(d: WebDeps, promo = false) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RugRadar: Free Solana Rug Check & Honeypot Checker</title>
 <meta name="description" content="Free rug pull checker and honeypot check for new tokens on Solana (pump.fun), BNB, Base, Ethereum and Arbitrum. Paste a token address, get a 0-100 risk score with plain danger warnings. 1 free check every day.">
-<link rel="canonical" href="${U}/rugradar"><link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/rugradar/rug-radar-32.png"><link rel="apple-touch-icon" href="/rugradar/rug-radar-192.png">
+<link rel="canonical" href="${U}/rugradar"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/rugradar/rug-radar-32.png"><link rel="apple-touch-icon" href="/rugradar/rug-radar-192.png">
 <meta property="og:type" content="website"><meta property="og:title" content="RugRadar: free rug check & honeypot checker"><meta property="og:description" content="0-100 token risk score with plain danger warnings. Solana, BNB, Base, Ethereum, Arbitrum."><meta property="og:url" content="${U}/rugradar"><meta property="og:image" content="${U}/rugradar/preview-x402-v2.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${U}/rugradar/preview-x402-v2.png">
 <script type="application/ld+json">${json(ld)}</script>
 <style>${CSS_BASE}
@@ -1016,7 +1017,7 @@ export function registerRugradarWeb(app: Express, d: WebDeps) {
     if (m.id === undefined) { res.status(202).end(); return; } // notifications
     const rp = d.researchPrices ?? RESEARCH_DEFAULTS;
     switch (m.method) {
-      case "initialize": return reply({ result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "rugradar", title: "RugRadar", version: "1.0.0" }, instructions: `RugRadar tools: rug_check (full 0-100 safety report with authority, holder, liquidity, and creator warnings) and honeypot_check (fast sellability/honeypot check) at $${d.priceUsd}; token_price ${rp.price} (half a credit with a credit key) for USD price and 24h change; watch_token $0.05/24h or $0.10/48h; list_watches and cancel_watch are free with the same credit key. Pass a credit key (header X-RugRadar-Key or api_key); otherwise each tool returns the x402 payment requirement for its HTTP route.` } });
+      case "initialize": return reply({ result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "rugradar", title: DISPLAY_TITLE, version: "1.0.0" }, instructions: `RugRadar tools: rug_check (full 0-100 safety report with authority, holder, liquidity, and creator warnings) and honeypot_check (fast sellability/honeypot check) at $${d.priceUsd}; token_price ${rp.price} (half a credit with a credit key) for USD price and 24h change; watch_token $0.05/24h or $0.10/48h; list_watches and cancel_watch are free with the same credit key. Pass a credit key (header X-RugRadar-Key or api_key); otherwise each tool returns the x402 payment requirement for its HTTP route.` } });
       case "ping": return reply({ result: {} });
       case "tools/list": return reply({ result: { tools: mcpTools(d) } });
       case "tools/call": return reply(await mcpCall(d, m.params?.name, m.params?.arguments, req.header("x-rugradar-key"), { ip: ipOf(req), ua: String(req.header("user-agent") ?? "") }));
