@@ -45,7 +45,7 @@ test("rugradarAgentGuide covers endpoints, $0.01 pricing, warnings, and agent ru
   for (const tool of ["rug_check", "honeypot_check", "token_price", "watch_token", "list_watches", "cancel_watch"]) {
     assert.ok(md.includes(tool), tool);
   }
-  for (const w of ["mint authority", "freeze authority", "concentrated supply", "dev bag", "unlocked liquidity", "honeypot", "taxes", "creator launch history"]) {
+  for (const w of ["mint authority", "freeze authority", "concentrated supply", "dev bag", "unlocked liquidity", "honeypot", "taxes"]) {
     assert.match(md, new RegExp(w, "i"), w);
   }
   assert.match(md, /token address/);
@@ -55,6 +55,9 @@ test("rugradarAgentGuide covers endpoints, $0.01 pricing, warnings, and agent ru
   for (const bad of PRIVATE) assert.ok(!md.toLowerCase().includes(bad.toLowerCase()), bad);
   assert.match(md, /\$0\.005/);
   assert.match(md, /\$0\.05 \/ 24h, \$0\.10 \/ 48h/);
+  assert.match(md, /npx agentcash@latest add /);
+  assert.match(md, /\/openapi\.json/);
+  assert.match(md, /\/\.well-known\/x402/);
 });
 
 test("GET /skill.md and /agents.md return the same markdown at $0.01", async () => {

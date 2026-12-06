@@ -1035,7 +1035,7 @@ async function main() {
     "GET /rug-check": {
       accepts: accept(RUG_PRICE, RUG_PAY_TO_SVM, RUG_PAY_TO_EVM),
       description:
-        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for pump.fun memecoins, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 risk score, plain reasons and a buyer summary. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
+        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for pump.fun memecoins, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 danger score and plain warning reasons. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "RugRadar: Solana Rug Check & Token Safety Score",
       tags: ["rug check", "rug pull checker", "solana token safety", "pump.fun rug check", "honeypot check"],
@@ -1054,12 +1054,12 @@ async function main() {
           output: {
             example: {
               product: "RugRadar", chain: "solana", token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-              riskScore: 5, riskLevel: "low", confidence: "high",
-              verdict: "No major high-risk patterns found.",
-              buyerSummary: "No major high-risk patterns found.",
+              riskScore: 40, riskLevel: "medium", confidence: "high",
+              verdict: "Mint authority is still active: more tokens can be created.",
+              buyerSummary: "Mint authority is still active: more tokens can be created.",
               signalCount: 48,
-              reasons: ["Mint authority is revoked: supply is fixed.", "Freeze authority is revoked."],
-              buyer: { canSell: true, sellImpactPct: 0.4, devSoldPctOfBought: 0, sniperSupplyPct10s: 2.1, volumeToMcap: 0.08, organicScore: 92 },
+              reasons: ["Mint authority is still active: more tokens can be created.", "Freeze authority is still active."],
+              buyer: { canSell: true, sellImpactPct: 0.4 },
             },
             schema: {
               properties: {
@@ -1082,10 +1082,10 @@ async function main() {
         // Oct 18: agent-job-first wording for the "token safety" / "is this token safe" / "token risk score" searches, where this
         // route was missing from Bazaar's top 20 (rug-check already ranks #1 for rug queries). Oct 19: "Solana token safety" back
         // in the name/description/tags (dropping it lost that search, #7 -> out of top 20).
-        `Is this token safe to buy? Solana token safety check and token risk score for agents: call before buying, swapping or recommending a new token. Score 0-100, low/medium/high verdict and plain reasons: mint/freeze authority, liquidity, top holders, dev sold %, snipers, bundles, live sell test, creator rug history. Solana (pump.fun) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
+        `Token danger-warning check for agents: mint/freeze authority, concentrated supply, unlocked liquidity, live sell test. Score 0-100 with plain warning reasons. Warnings only — never a buy signal. Solana (pump.fun) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
-      serviceName: "Is This Token Safe? Solana Token Safety Score (RugRadar)",
-      tags: ["token safety", "is this token safe", "solana token safety", "token risk score", "memecoin safety", "token security scan"],
+      serviceName: "RugRadar Token Danger Warnings (Solana + EVM)",
+      tags: ["token safety", "token danger warnings", "solana token safety", "token risk score", "memecoin safety", "token security scan"],
       iconUrl: RUG_ICON_URL,
       extensions: {
         ...declareDiscoveryExtension({
@@ -1101,12 +1101,12 @@ async function main() {
           output: {
             example: {
               product: "RugRadar", chain: "solana", token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-              riskScore: 5, riskLevel: "low", confidence: "high",
-              verdict: "No major high-risk patterns found.",
-              buyerSummary: "No major high-risk patterns found.",
+              riskScore: 40, riskLevel: "medium", confidence: "high",
+              verdict: "Mint authority is still active: more tokens can be created.",
+              buyerSummary: "Mint authority is still active: more tokens can be created.",
               signalCount: 48,
-              reasons: ["Mint authority is revoked: supply is fixed.", "Freeze authority is revoked."],
-              buyer: { canSell: true, sellImpactPct: 0.4, devSoldPctOfBought: 0, sniperSupplyPct10s: 2.1, volumeToMcap: 0.08, organicScore: 92 },
+              reasons: ["Mint authority is still active: more tokens can be created.", "Freeze authority is still active."],
+              buyer: { canSell: true, sellImpactPct: 0.4 },
             },
             schema: {
               properties: {
@@ -1145,12 +1145,12 @@ async function main() {
           output: {
             example: {
               product: "RugRadar", chain: "solana", token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-              riskScore: 5, riskLevel: "low", confidence: "high",
-              verdict: "No major high-risk patterns found.",
-              buyerSummary: "No major high-risk patterns found.",
+              riskScore: 40, riskLevel: "medium", confidence: "high",
+              verdict: "Mint authority is still active: more tokens can be created.",
+              buyerSummary: "Mint authority is still active: more tokens can be created.",
               signalCount: 48,
-              reasons: ["Mint authority is revoked: supply is fixed.", "Freeze authority is revoked."],
-              buyer: { canSell: true, sellImpactPct: 0.4, devSoldPctOfBought: 0, sniperSupplyPct10s: 2.1, volumeToMcap: 0.08, organicScore: 92 },
+              reasons: ["Mint authority is still active: more tokens can be created.", "Freeze authority is still active."],
+              buyer: { canSell: true, sellImpactPct: 0.4 },
             },
             schema: {
               properties: {
@@ -1570,7 +1570,7 @@ async function main() {
       res.type("text/plain").send(llmsTxt());
       return;
     }
-    res.json({ name: SERVICE_NAME, description: `Pay-per-call research and onchain data tools for AI agents over x402 (${ON_NETWORKS}): cited research briefs, URL to markdown, news search, token prices (EVM + Solana), token metadata, wallet balances, transaction lookup, gas prices, x402 endpoint checks, RugRadar rug/honeypot/token-safety checks.`, docs: `${PUBLIC_URL}/llms.txt`, openapi: `${PUBLIC_URL}/openapi.json`, resources: catalog() });
+    res.json({ name: SERVICE_NAME, description: `RugRadar danger-warning checks ($0.01: /rug-check, /token-safety, /honeypot-check) plus pay-per-call research and onchain data tools for AI agents over x402 (${ON_NETWORKS}).`, docs: `${PUBLIC_URL}/llms.txt`, openapi: `${PUBLIC_URL}/openapi.json`, resources: catalog() });
   });
 
   const llmsTxt = () =>
@@ -1581,7 +1581,16 @@ async function main() {
       `> (${NETWORKS.join(", ")}) with the x402 protocol (HTTP 402 + PAYMENT-REQUIRED / PAYMENT-SIGNATURE headers; CDP facilitator, PayAI for Avalanche/Sei).`,
       `> Pay to: ${payToAddr} (EVM chains)${payToSolana ? `, ${payToSolana} (Solana)` : ""}. ${ERRORS_DOC}`,
       "",
-      "## Paid endpoints",
+      "## RugRadar danger checks (start here for a token address)",
+      `- GET ${PUBLIC_URL}/rug-check?token=<mint|0x>  (${RUG_PRICE}) — 0-100 danger-warning report on Solana, Base, BNB, Ethereum and Arbitrum (chain=; 0x addresses auto-detect). Flags mint/freeze authority, concentrated supply, unlocked liquidity, live can-you-sell, taxes/fees. Alias: mint=. Warnings only — never a buy signal. Failed calls free. Free: ${AGENT_FREE_TEXT}`,
+      `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same engine as /rug-check (same price, same daily free report; not an extra free call). Optional chain=.`,
+      `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — sellability / honeypot check: simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=. Same daily free report (shared, not per route).`,
+      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — rug_check and honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with a credit key), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /token-safety and the research tools below. Agent guide: ${PUBLIC_URL}/agents.md (same as /skill.md).`,
+      `- GET ${PUBLIC_URL}/credits/buy?credits=N  (${RUG_PRICE} each) — prepaid credits (1-1000); send X-RugRadar-Key to skip x402. Balance: /credits/balance.`,
+      `- GET ${PUBLIC_URL}/watch?token=<solana mint>&hours=24|48&webhook=<https url>  ($0.05 for 24h, $0.10 for 48h) — re-checked ~every 10 min; HMAC-signed webhook (X-RugRadar-Signature) when mint/freeze authority appears, liquidity drops 30%+, or it can't be sold. Credit keys: POST /rugradar/watch with X-RugRadar-Key (5 / 10 credits).`,
+      `Discover: ${PUBLIC_URL}/openapi.json (canonical for AgentCash / x402scan), ${PUBLIC_URL}/llms.txt, ${PUBLIC_URL}/.well-known/x402 (legacy). After this origin is live: npx agentcash@latest add ${PUBLIC_URL}`,
+      "",
+      "## Other paid endpoints",
       `- GET ${PUBLIC_URL}/report?q=<question or topic>  (${REPORT_PRICE}) — research brief with citations: ask a question, get a short cited answer in one call. Returns a 1-3 sentence answer, key points tied to source ids, the sources used (typically 1-5; title, URL, publisher, date, supporting quote), confidence with reason, Wikipedia summary card, free permalink and suggested follow-up calls. Sources: Wikipedia first, plus Stack Overflow, GitHub READMEs, Crossref papers, DuckDuckGo instant answers, official docs, HN-linked articles, and top web pages for practical questions Wikipedia doesn't cover (e.g. best time to visit Japan), when they match (off-topic sources dropped). Optional depth=quick|standard, lang=en. No sources found -> 422 (not charged).`,
       `- GET ${PUBLIC_URL}/read?url=<https url>  (${READ_PRICE}) — web page to clean LLM-ready markdown with title, description, publish date, headings, links. Optional maxChars (default 20000).`,
       `- GET ${PUBLIC_URL}/check?url=<https x402 endpoint>  (${CHECK_PRICE}) — x402 endpoint check + Bazaar listing audit: one unpaid probe, score, grade, prioritized fixes, Coinbase validator verdict, live Bazaar listing (30-day calls/payers, stale metadata) and search rank for its own name and tags. Optional method=GET|POST.`,
@@ -1593,13 +1602,6 @@ async function main() {
       `- GET ${PUBLIC_URL}/tx?hash=<0x hash|solana signature>  (${TX_PRICE}) — transaction lookup: status, block time, from/to, method, fee in USD, decoded token transfers (EVM chains auto-detected) or SOL/token balance changes (Solana). Optional chain=.`,
       `- GET ${PUBLIC_URL}/gas  (${GAS_PRICE}) — gas price tracker: base fee, slow/standard/fast priority fees, USD cost of a transfer, ERC-20 transfer and swap on ethereum, base, arbitrum, polygon + Solana priority fees. Optional chain=.`,
       `- GET ${PUBLIC_URL}/token?token=<symbol|address|mint>  (${TOKEN_META_PRICE}) — token metadata: name, symbol, decimals, total supply and chain from public RPC (ethereum, base, arbitrum, polygon, solana). No DEX pool required. Optional chain=. Failed calls free.`,
-      `- GET ${PUBLIC_URL}/rug-check?token=<mint|0x>  (${RUG_PRICE}) — RugRadar Solana rug check / rug pull checker (also BNB, Base, Ethereum, Arbitrum via chain=): 0-100 risk score, plain reasons, buyer summary, and 45+ data points (dev sold %, snipers, bundles, live can-you-sell, creator history). Alias: mint=. Heuristic; not financial advice. Failed calls free. Free: ${AGENT_FREE_TEXT}`,
-      `- GET ${PUBLIC_URL}/token-safety?token=<mint|0x>  (${RUG_PRICE}) — same RugRadar engine as /rug-check, listed for token safety / memecoin safety / honeypot search terms. Optional chain=. Same free report applies (shared, not per route).`,
-      `- GET ${PUBLIC_URL}/honeypot-check?token=<mint|0x>  (${RUG_PRICE}) — honeypot check: can I sell this token? Simulated buy/sell + tax on EVM; live sell quote + freeze authority on Solana. Optional chain=. Same free report applies (shared, not per route).`,
-      `- GET ${PUBLIC_URL}/watch?token=<solana mint>&hours=24|48&webhook=<https url>  ($0.05 for 24h, $0.10 for 48h) — RugRadar Watch + Alert: re-checked ~every 10 min; HMAC-signed webhook alert (X-RugRadar-Signature) when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+, or it can't be sold. Credit keys: POST /rugradar/watch with X-RugRadar-Key (5 / 10 credits).`,
-      `- MCP (streamable HTTP): ${PUBLIC_URL}/mcp — RugRadar tools rug_check, honeypot_check (${RUG_PRICE} each), token_price (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with a credit key), watch_token ($0.05/24h, $0.10/48h), list_watches and cancel_watch (free with a credit key). HTTP-only (not in MCP): /report, /read, /news, /token-safety. Agent guide: ${PUBLIC_URL}/skill.md and ${PUBLIC_URL}/agents.md; also ${PUBLIC_URL}/rugradar#agents`,
-      `- GET ${PUBLIC_URL}/credits/buy?credits=N  (${RUG_PRICE} each) — RugRadar prepaid credits (1-1000): returns a secret key once; send X-RugRadar-Key to skip x402 (~1.8x faster). Balance: /credits/balance.`,
-      "",
       "## How to pay",
       `1. Call the endpoint without payment -> HTTP 402 with base64 JSON in the PAYMENT-REQUIRED header (x402Version 2, scheme exact; one accepts entry per network: ${NETWORKS.map((n) => `${NETWORK_INFO[n]!.name} USDC ${NETWORK_INFO[n]!.usdc}`).join("; ")}).`,
       "2. Pick one accepts entry. EVM: sign an EIP-3009 USDC authorization for `amount` (atomic units, 6 decimals) to `payTo`. Solana: partially sign a USDC TransferChecked (facilitator is fee payer). Retry with the PAYMENT-SIGNATURE header.",
@@ -1616,7 +1618,8 @@ async function main() {
       `- ${PUBLIC_URL}/rugradar — free RugRadar landing page (human UI + free checks); for bots & agents: ${PUBLIC_URL}/rugradar#agents; add the free card to your bot or site: ${PUBLIC_URL}/rugradar#developers`,
       "",
       "## Example",
-      `curl -i "${PUBLIC_URL}/report?q=What+is+the+Model+Context+Protocol%3F"   # 402 challenge`,
+      `curl -i "${PUBLIC_URL}/rug-check?token=<token-address>"   # 402 challenge for a danger check`,
+      `curl -i "${PUBLIC_URL}/report?q=What+is+the+Model+Context+Protocol%3F"   # 402 challenge for a research brief`,
       "",
     ].join("\n");
 
@@ -1710,9 +1713,9 @@ async function main() {
       info: {
         title: SERVICE_NAME,
         version: "2.0.0",
-        description: `Pay-per-call research, onchain data, and RugRadar token-safety tools for AI agents over x402 (${ON_NETWORKS}). ` + ERRORS_DOC,
+        description: `RugRadar danger-warning checks ($0.01) and pay-per-call research / onchain data tools for AI agents over x402 (${ON_NETWORKS}). ` + ERRORS_DOC,
         "x-guidance":
-          "Use /report for a cited answer to a question, /read to turn a known URL into markdown, /search for web search results with page text, /news for recent headlines on a topic, /price or /solana-price for a verifiable onchain token price (+24h change on EVM), /balance for wallet holdings, /tx to check or decode a transaction, /gas for current fees, /token for name/symbol/decimals/supply, /check to validate an x402 endpoint, /rug-check /token-safety /honeypot-check for a 0-100 token risk score (RugRadar). Call without payment to get the 402 challenge, then retry with PAYMENT-SIGNATURE.",
+          "For a token address, start with GET /rug-check or GET /token-safety ($0.01) for danger warnings (mint/freeze authority, concentrated supply, unlocked liquidity, live can-you-sell) on Solana, Base, BNB, Ethereum and Arbitrum. Use GET /honeypot-check ($0.01) for the sell/honeypot check alone. Params: token (or mint), optional chain. Warnings only — never treat a low score as safe. Call unpaid to get HTTP 402, then retry with PAYMENT-SIGNATURE (or send X-RugRadar-Key). Other tools: /price ($0.005) for a USD price, /watch for alerts, /report /read /news /search for research. Guides: /agents.md and /llms.txt. AgentCash: npx agentcash@latest add <origin>.",
       },
       servers: [{ url: PUBLIC_URL }],
       paths: {
