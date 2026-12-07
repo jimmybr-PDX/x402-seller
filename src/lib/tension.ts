@@ -332,7 +332,7 @@ export function cantSell(f: SlimFacts): boolean {
 }
 
 export function deadOrNoPool(f: SlimFacts): boolean {
-  if (f.codes.includes("dead_token")) return true;
+  if (f.codes.includes("already_rugged") || f.codes.includes("dead_token")) return true;
   const liq = f.liquidityUsd;
   const age = f.ageHours;
   if (liq != null && liq >= 100) return false;

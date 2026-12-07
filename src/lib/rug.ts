@@ -6,7 +6,7 @@ import { applyEvmSellWarnings, evmDecimals, evmSellAmount, evmSellQuote } from "
  */
 import fs from "node:fs";
 import { tensionFor } from "./tension.js";
-import { totalScore, levelOf, dedupeSteal, deadTokenPoints } from "./rug-score.js";
+import { totalScore, levelOf, dedupeSteal, deadTokenPoints, isAlreadyRugged, alreadyRuggedReason, ALREADY_RUGGED_VERDICT } from "./rug-score.js";
 import { jupFetch } from "./jup-gate.js";
 import { pickTokenMeta, type TokenMeta } from "./token-name.js";
 import path from "node:path";
@@ -504,7 +504,10 @@ async function evmCheck(addr: string, chain: string) {
 }
 export const CHAINS = ["solana", "base", "bnb", "ethereum", "arbitrum"] as const; // EVM chains: add to EVM map (GoPlus chain id + DexScreener slug)
 
-const verdictOf = (l: string) => (l === "high" ? "Multiple high-risk patterns found." : l === "medium" ? "Some high-risk patterns found." : "No major high-risk patterns found.");
+const verdictOf = (l: string, checks?: readonly { check?: string; points?: unknown }[] | null) =>
+  (Array.isArray(checks) && checks.some((c) => c?.check === "already_rugged" && (Number(c.points) || 0) > 0))
+    ? ALREADY_RUGGED_VERDICT
+    : (l === "high" ? "Multiple high-risk patterns found." : l === "medium" ? "Some high-risk patterns found." : "No major high-risk patterns found.");
 const CACHE_MS = 60_000;
 const cache = new Map<string, { at: number; v: any }>();
 let bypass = false;
@@ -561,10 +564,10 @@ export function finalizeReport(v: any) {
     const checks = [...v.checks, ...add].sort((a: any, b: any) => b.points - a.points);
     const score = totalScore(checks);
     const level = levelOf(score);
-    out = { ...v, riskScore: score, riskLevel: level, verdict: verdictOf(level), checks, reasons: [...(Array.isArray(v.reasons) ? v.reasons : []), ...add.map((x) => x.detail)],
+    out = { ...v, riskScore: score, riskLevel: level, checks, reasons: [...(Array.isArray(v.reasons) ? v.reasons : []), ...add.map((x) => x.detail)],
       buyerSummary: buyerSummary(level, checks.filter((x: any) => x.points > 0).map((x: any) => x.detail), v.confidence) };
   }
-  return { ...out, tensionLine: tensionFor(out) };
+  return { ...out, verdict: verdictOf(out.riskLevel, out.checks), tensionLine: tensionFor(out) };
 }
 async function rugCheckUncached(mintRaw: string, chainRaw = "solana") {
   const c0 = (chainRaw || "solana").toLowerCase(); const chain = ALIAS[c0] ?? c0;
@@ -574,7 +577,7 @@ async function rugCheckUncached(mintRaw: string, chainRaw = "solana") {
     if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new SolanaInputError(`token must be a ${chain} token contract address (0x...)`);
     const b = await evmCheck(a, chain);
     if (b.level === "low") logValidation(`${chain}:${a}`, b.score, b.price, b.liq, 10 * 60_000, chain);
-    return { product: "RugRadar", chain, token: a, riskScore: b.score, riskLevel: b.level, confidence: b.confidence, unknownSignals: b.unknownSignals, verdict: verdictOf(b.level), buyerSummary: buyerSummary(b.level, b.reasons.filter((x) => x.points > 0).map((x) => x.detail), b.confidence), signalCount: countSignals(b.facts), reasons: b.reasons.map((x) => x.detail), checks: b.reasons, facts: b.facts,
+    return { product: "RugRadar", chain, token: a, riskScore: b.score, riskLevel: b.level, confidence: b.confidence, unknownSignals: b.unknownSignals, verdict: verdictOf(b.level, b.reasons), buyerSummary: buyerSummary(b.level, b.reasons.filter((x) => x.points > 0).map((x) => x.detail), b.confidence), signalCount: countSignals(b.facts), reasons: b.reasons.map((x) => x.detail), checks: b.reasons, facts: b.facts,
       generatedAt: new Date().toISOString() };
   }
   const mint = mintRaw.trim();
@@ -585,7 +588,7 @@ async function rugCheckUncached(mintRaw: string, chainRaw = "solana") {
   const { extra: _x, ...factsOnly } = f;
   if (level === "low") logValidation(mint, score, f.priceUsd, f.liquidityUsd);
   return {
-    product: "RugRadar", chain, token: mint, ...(young ? { scoring: "new-coin scoring (under 10 minutes old)" } : {}), riskScore: score, riskLevel: level, confidence, unknownSignals, verdict: verdictOf(level),
+    product: "RugRadar", chain, token: mint, ...(young ? { scoring: "new-coin scoring (under 10 minutes old)" } : {}), riskScore: score, riskLevel: level, confidence, unknownSignals, verdict: verdictOf(level, reasons),
     buyerSummary: buyerSummary(level, reasons.filter((x) => x.points > 0).map((x) => x.detail), confidence), buyer: ex?.signals ?? null,
     reasons: reasons.filter((x) => x.points > 0).map((x) => x.detail), checks: reasons,
     facts: { ...factsOnly, top1Pct: f.top1Pct && +f.top1Pct.toFixed(2), top10Pct: f.top10Pct && +f.top10Pct.toFixed(2), ageHours: f.ageHours && +f.ageHours.toFixed(1), ...fillMarketFacts(factsOnly, sg) },
@@ -620,6 +623,11 @@ export function scoreSolana(f: Facts) {
   let score = totalScore(reasons);
   // Dead token: market data answered, no pool/liquidity left, no live pump.fun curve, and over a week old -> always high (floor 50).
   if (isDeadToken(f, sg)) { const pts = deadTokenPoints(score); reasons.unshift({ check: "dead_token", points: pts, detail: "Dead token: no liquidity left and no way to sell, over a week old (rated high regardless of other checks)." }); score = totalScore(reasons); }
+  // Already rugged: 24h price AND 24h liquidity both down 95%+ (Jupiter stats already on the check). Score 100, danger warning only.
+  if (isAlreadyRugged(sg.priceChange24hPct, sg.liquidityChange24hPct)) {
+    reasons.unshift(alreadyRuggedReason(Number(sg.priceChange24hPct), Number(sg.liquidityChange24hPct)));
+    score = totalScore(reasons);
+  }
   return { base, ex, reasons, young, sg, score, level: levelOf(score) };
 }
 export function isEstablished(sg: any, ageHours: number | null): boolean {

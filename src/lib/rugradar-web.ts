@@ -14,7 +14,7 @@ import type { Recent } from "./rugradar-recent.js";
 import { challenge, verifyChallenge, sessionWallet, isEvmAddr, isSolAddr, type WalletHistory } from "./wallet-history.js";
 import { shareData, primeShare, sharePng, cachedShare, shortAddr, noSafe, marketFactLine } from "./rugradar-share.js";
 import { tensionFor } from "./tension.js";
-import { totalScore, levelOf, deadTokenPoints, SOFT_CHECKS, SOFT_CAP, DEAD_FLOOR } from "./rug-score.js";
+import { totalScore, levelOf, deadTokenPoints, SOFT_CHECKS, SOFT_CAP, DEAD_FLOOR, ALREADY_RUGGED_VERDICT } from "./rug-score.js";
 import { swapClientJs, type SwapCfg } from "./swap.js";
 import { rugradarAgentGuide, SKILL_CONTENT_TYPE } from "./rugradar-skill.js";
 import type { Express, Request, Response } from "express";
@@ -51,7 +51,7 @@ export const fullFreeActive = () => Date.now() < FULL_FREE_UNTIL;
 export const FREE_COPY_PROMO = "1 free full report every day per visitor for a limited time, then a basic free check plus credits for the full report.";
 export const FREE_COPY = "1 free limited check every day per visitor, then credits for the full report.";
 // Free check: basic market/authority checks plus every hard stop and contract trap, so a can't-sell or take-your-tokens coin never shows Low.
-const LIMITED_CHECKS = new Set(["mint_authority", "freeze_authority", "mint_function", "holders", "liquidity", "age", "dead_token", "sell_route", "sell_impact", "honeypot", "tax", "heavy_selling", "thin_trading", "liquidity_vs_mcap",
+const LIMITED_CHECKS = new Set(["mint_authority", "freeze_authority", "mint_function", "holders", "liquidity", "age", "dead_token", "already_rugged", "sell_route", "sell_impact", "honeypot", "tax", "heavy_selling", "thin_trading", "liquidity_vs_mcap",
   "permanent_delegate", "balance_mutable", "owner_change_balance", "transfer_control", "fake_token", "transfer_fee", "owner_control", "only_buys", "selfdestruct", "airdrop_scam", "cannot_buy"]);
 export const LOCKED_SIGNALS = ["exact dev-sold %", "sniper share", "launch-bundle share", "can-you-sell quote with price impact", "creator's past launches", "organic/bot score", "full buyer summary"];
 export const UNLOCK_CREDITS = 10;
@@ -82,7 +82,7 @@ export function limitedReport(full: any) {
   const links = full?.buyer?.socialLinks;
   return {
     product: "RugRadar", report: "limited", chain: full?.chain ?? null, token: full?.token ?? null, riskScore: score, riskLevel: level, scoring: "basic score (mint/freeze authority, top holders, age, liquidity, dead token, sell warnings, contract traps)",
-    verdict: level === "high" ? "Multiple high-risk patterns found." : level === "medium" ? "Some high-risk patterns found." : "No major high-risk patterns found in the basic checks.",
+    verdict: checks.some((c: any) => c?.check === "already_rugged" && (Number(c.points) || 0) > 0) ? ALREADY_RUGGED_VERDICT : level === "high" ? "Multiple high-risk patterns found." : level === "medium" ? "Some high-risk patterns found." : "No major high-risk patterns found in the basic checks.",
     reasons: checks.filter((c: any) => c.points > 0).map((c: any) => c.detail), checks,
     moreWarnings: Math.max(0, warningsOf(checks).length - 3) + all.filter((c: any) => c && !LIMITED_CHECKS.has(c.check) && !(c.check === "deployer_history" && full?.chain !== "solana") && Number(c.points) > 0 && WARN[c.check]).length,
     lockedTeaser: lockedTeaser(Math.max(0, warningsOf(checks).length - 3) + all.filter((c: any) => c && !LIMITED_CHECKS.has(c.check) && !(c.check === "deployer_history" && full?.chain !== "solana") && Number(c.points) > 0 && WARN[c.check]).length),
@@ -115,6 +115,7 @@ const FREE_DAILY_CAP = Number(process.env.RUGRADAR_FREE_DAILY_CAP ?? 500);
 /** Banner/card title when a confirmed honeypot fires (score 100, full-red ring). Warning wording only. */
 export const HONEYPOT_BANNER = "Cannot sell \u2014 honeypot detected";
 export const WARN: Record<string, [string, string]> = {
+  already_rugged: ["DEAD, do not buy", "Already rugged: price and liquidity down 95%+ in 24h."],
   dead_token: ["Dead token: no way to sell", "No liquidity left and no sell route."],
   mint_authority: ["Creator can mint more", "More tokens can appear anytime, diluting holders."],
   mint_function: ["Owner can mint more", "More tokens can appear anytime, diluting holders."],
@@ -169,7 +170,7 @@ export const WARN: Record<string, [string, string]> = {
 };
 /** Short noun phrases for the result headline ("Thin liquidity, heavy selling, and ..."). Falls back to the card title. */
 export const HEAD: Record<string, string> = {
-  dead_token: "no way to sell", mint_authority: "creator can mint more", mint_function: "owner can mint more", freeze_authority: "creator can freeze tokens",
+  already_rugged: "already rugged", dead_token: "no way to sell", mint_authority: "creator can mint more", mint_function: "owner can mint more", freeze_authority: "creator can freeze tokens",
   holders: "a few wallets hold most coins", liquidity: "thin liquidity", age: "very new token", sell_route: "no sell route", sell_impact: "big price impact on sells",
   honeypot: "selling looks blocked", tax: "high trade tax", owner_control: "owner can pause or blacklist", unverified: "unverified contract", proxy: "contract code can change",
   lp_unlocked: "liquidity can be pulled", dev_holding: "dev holds a lot", dev_sold: "dev sold most coins", heavy_selling: "heavy selling", thin_trading: "thin trading",

@@ -57,7 +57,7 @@ test("snapOf: liquidity 0 with a live sell route, or a failed market source, cou
 });
 test("snapOf reads the RugRadar report", () => {
   const s = snapOf({ riskScore: 42, riskLevel: "medium", facts: { mintAuthority: null, freezeAuthority: "F", liquidityUsd: 1234, priceUsd: 0.1 }, buyer: { canSell: "yes (pump.fun curve)", devSells: 2, devSoldPctOfBought: 50, devHoldingPct: 3 } }, 5);
-  assert.deepEqual(s, { at: 5, score: 42, level: "medium", mintAuthority: false, freezeAuthority: true, liquidityUsd: 1234, canSell: "yes (pump.fun curve)", devSells: 2, devSoldPct: 50, devHoldingPct: 3, priceUsd: 0.1, sv: 2 });
+  assert.deepEqual(s, { at: 5, score: 42, level: "medium", mintAuthority: false, freezeAuthority: true, liquidityUsd: 1234, canSell: "yes (pump.fun curve)", devSells: 2, devSoldPct: 50, devHoldingPct: 3, priceUsd: 0.1, sv: 3 });
 });
 test("webhook URL rules", () => {
   assert.equal(checkWebhookUrl("https://example.com/h"), null);

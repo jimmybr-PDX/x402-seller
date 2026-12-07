@@ -25,7 +25,7 @@ test("confirmed honeypot = 100 (alone), full-red ring banner text, never 'Do not
   assert.equal(scoreEvm({ cannot_sell_all: "1" }, 50000, 2000).score, 100);
   assert.equal(HONEYPOT_BANNER, "Cannot sell \u2014 honeypot detected");
   assert.equal(WARN.honeypot![0], HONEYPOT_BANNER);
-  for (const [t, l] of Object.values(WARN)) assert.ok(!/do not buy|don't buy|safe/i.test(t + " " + l), t);
+  for (const [k, [t, l]] of Object.entries(WARN)) if (k !== "already_rugged") assert.ok(!/do not buy|don't buy|safe/i.test(t + " " + l), t);
   // even an established-looking honeypot is not down-weighted
   assert.equal(scoreEvm({ is_honeypot: "1", is_in_cex: "1", is_mintable: "1" }, 5e6, 1000 * 24).score, 100);
 });
