@@ -16,8 +16,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export type Klass = "client" | "crawler" | "pinger" | "bot" | "head" | "self";
-const KLASSES: Klass[] = ["client", "crawler", "pinger", "bot", "head", "self"];
+export type Klass = "client" | "probe" | "crawler" | "pinger" | "bot" | "head" | "self";
+const KLASSES: Klass[] = ["client", "probe", "crawler", "pinger", "bot", "head", "self"];
 type ByClass = Record<Klass, number>;
 type RouteCounts = {
   requests: ByClass; // every request to the route, by visitor class
@@ -38,7 +38,7 @@ const MAX_AGENT_KEYS = 60;
 const PAYER_DAYS_KEPT = 60;
 const MAX_PAYERS_PER_DAY = 5_000;
 
-const zero = (): ByClass => ({ client: 0, crawler: 0, pinger: 0, bot: 0, head: 0, self: 0 });
+const zero = (): ByClass => ({ client: 0, probe: 0, crawler: 0, pinger: 0, bot: 0, head: 0, self: 0 });
 const newCounts = (): RouteCounts => ({ requests: zero(), unpaid402: zero(), paid200: 0, settleFailed: 0, paymentInvalid: 0, uncharged: 0, visitors: zero() });
 
 const hourly: Bucket[] = [];
@@ -70,6 +70,13 @@ const PINGER: Array<[RegExp, string]> = [
   [/pingdom|statuscake|freshping|hetrix|uptime-kuma|updown\.io|site24x7|checkly|newrelicpinger|uptime/i, "uptime-monitor"],
   [/render\/|render-health/i, "render"],
 ];
+// Dec 7: directory/probe/monitor agents that check prices but never buy (e.g. CarbonMonitor, lumiere-paycheck-prober).
+// Counted as "probe" in /stats only, so "client" means likely real buyers. agentEligible (free reports) still uses classify().
+const PROBE = /probe|prober|monitor|observer|directory|census|conformance|ranking/i;
+export function isProbeAgent(ua: string): boolean {
+  return PROBE.test(ua);
+}
+
 const BOT =
   /bot\b|bot\/|crawl|spider|slurp|headless|phantomjs|scrapy|httrack|zgrab|masscan|nmap|nikto|censys|shodan|expanse|internet-measurement|facebookexternalhit|embedly|preview|wordpress|semrush|ahrefs|dataforseo|bytespider|gptbot|claudebot|perplexity|ccbot|petalbot|yandex|baidu|bingpreview|python-urllib|libwww|go-http-client\/1\.1$/i;
 
@@ -199,6 +206,7 @@ export function recordRequest(route: string, method: string, ua: string, ip: str
   const hk = hourKey(now);
   const dk = dayKey(now);
   let { klass, agent } = classify(method, ua);
+  if (klass === "client" && isProbeAgent(ua)) klass = "probe";
   if (paidAttempt && klass !== "self") klass = "client"; // anyone who sends a payment is a real client
   if (selfPayer) [klass, agent] = ["self", "test-wallet"]; // payment signed by our own test wallet
   const hb = bucket(hourly, hk, HOURS_KEPT);
@@ -282,7 +290,7 @@ export function recordRejection(r: Omit<Rejection, "at">): void {
 }
 
 // ---------- reporting ----------
-const sumBC = (a: ByClass, b: ByClass) => KLASSES.forEach((k) => (a[k] += b[k]));
+const sumBC = (a: ByClass, b: ByClass) => KLASSES.forEach((k) => (a[k] += b[k] ?? 0));
 function merge(buckets: Bucket[]): Record<string, RouteCounts> {
   const out: Record<string, RouteCounts> = {};
   for (const b of buckets)
@@ -397,13 +405,14 @@ export function trafficStats(paidRoutes: string[], full = true) {
     visitorSetCapped: daySets.capped,
     definitions: {
       client: "likely real caller (any request carrying a payment, or a non-bot user agent such as node, python, curl, browser)",
+      probe: "directory probes, monitors and ranking/conformance checkers (e.g. CarbonMonitor, lumiere-paycheck-prober) that read prices but do not buy; split out of client on Dec 7, 2026",
       crawler: "directory/indexer crawlers: Coinbase CDP Bazaar, x402scan, 402index, agentic.market, other x402 directories",
       pinger: "uptime monitors (cron-job.org, UptimeRobot, Better Stack, ...)",
       bot: "generic bots, scanners, search/AI crawlers, empty user agent",
       head: "HEAD/OPTIONS requests",
       self: "our own traffic: the rank-check script, payments signed by our test wallet (SELF_PAYERS), and the unpaid probe just before such a payment",
       selfPaid: "paid 200s from our own test wallet; excluded from paid200",
-      automated: "crawler + pinger + bot + head",
+      automated: "probe + crawler + pinger + bot + head",
       visitors: "unique sha256(daily random salt + IP + user agent), per hour or per UTC day; raw IPs are never stored",
       conversion: "paid200 / (client unpaid402 + paid200), in %",
     },
