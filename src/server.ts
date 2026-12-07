@@ -35,6 +35,7 @@ import { registerPaper } from "./lib/paper/page.js";
 import { createCdpFacilitatorClient, getCdpDefaultSchemes, getCdpExtensionRegistrations } from "@coinbase/cdp-sdk/x402";
 import { HTTPFacilitatorClient, x402HTTPResourceServer, x402ResourceServer } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer } from "@x402/express";
+import { challengeBodyMiddleware } from "./lib/challenge-body.js";
 import { declareDiscoveryExtension, bazaarResourceServerExtension, validateBazaarRouteExtensions } from "@x402/extensions/bazaar";
 import { BUILDER_CODE, declareBuilderCodeExtension } from "@x402/extensions/builder-code";
 import express, { type Request, type Response, type NextFunction } from "express";
@@ -1526,6 +1527,8 @@ async function main() {
   // validation one route at a time with yields, 2 minutes after boot. Payment handling is unchanged (same server object).
   if (!resourceServer.hasExtension("bazaar")) resourceServer.registerExtension(bazaarResourceServerExtension as any);
   const mwView = new Proxy(server as any, { get: (t, k) => { if (k === "routes") return {}; const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; } });
+  // Dec 7: copy x402Version + accepts from the PAYMENT-REQUIRED header into the 402 JSON body (header unchanged).
+  app.use(challengeBodyMiddleware);
   app.use(paymentMiddlewareFromHTTPServer(mwView));
   setTimeout(() => {
     void track("bazaar route validation", async () => {
