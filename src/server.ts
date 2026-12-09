@@ -9,7 +9,7 @@ import { RUG_EDGE_SHORT } from "./lib/rug-extra.js";
  *   GET /check?url=  x402 endpoint readiness + Bazaar ranking check (one unpaid probe)
  *   GET /news?q=     recent news headlines (GDELT, Hacker News, major publisher RSS feeds)
  *   GET /price?token= onchain token USD price + 24h change (Uniswap v3 on EVM; Orca/Raydium/PumpSwap on Solana)
- *   GET /solana-price?token=  Solana token price by symbol or mint (Orca, Raydium CLMM, PumpSwap, pump.fun curve)
+ *   GET /solana-price?token=  Solana token price by symbol or mint (Orca, Raydium CLMM, PumpSwap, launchpad curve)
  *   GET /balance?address=     wallet balances + USD (EVM chains or Solana; ENS supported)
  *   GET /tx?hash=             transaction status + decoded token transfers (EVM chains or Solana)
  *   GET|POST /search?q=&n=    web search: top results + cleaned page text (Serper if SERPER_API_KEY, then Brave, DuckDuckGo, Bing, Wikipedia)
@@ -56,6 +56,7 @@ import { WalletInputError, walletBalances } from "./lib/wallet.js";
 import { TxInputError, txLookup } from "./lib/tx.js";
 import { GasInputError, gasNow } from "./lib/gas.js";
 import { paidRugCheck } from "./lib/rug-paid.js";
+import { tokenAddressInQuery, runTokenReport } from "./lib/report-token.js";
 import { parseBatchInput, batchCount, batchPrice, validateItems, runBatch, batchBody, runBatchWithCredits, mcpRugBatch, BATCH_MAX } from "./lib/rug-batch.js";
 import { rugCheck, RugBusyError, flaggedWallets } from "./lib/rug.js";
 import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails, resolveRugChain } from "./lib/rugradar-web.js";
@@ -587,7 +588,7 @@ async function main() {
     "change24hNote": "not available for Solana (public RPC keeps no historical account state)",
     "solUsd": 119.73926,
     "slot": 453828473,
-    "method": "Orca Whirlpool + Raydium CLMM sqrt_price, PumpSwap reserves and pump.fun bonding curves read from public Solana RPC; depth-weighted across pools within 3% of the deepest; USDC/USDT treated as $1",
+    "method": "Orca Whirlpool + Raydium CLMM sqrt_price, PumpSwap reserves and launchpad bonding curves read from public Solana RPC; depth-weighted across pools within 3% of the deepest; USDC/USDT treated as $1",
     "generatedAt": "2026-10-06T07:02:59.431Z",
     "cached": false,
     "latencyMs": 5619,
@@ -1053,16 +1054,16 @@ async function main() {
     "GET /solana-price": {
       accepts: accept(SOL_PRICE),
       description:
-        `Solana token price: live USD price of any SPL token or memecoin by symbol or mint, incl. pump.fun tokens, read onchain from Orca, Raydium CLMM, PumpSwap and pump.fun bonding curves (no third-party API). Pass token (SOL, JUP, BONK, WIF... or mint). Returns price, supply, FDV, pools with depth, spread, confidence, slot. ${perCall(SOL_PRICE)}`,
+        `Solana token price: live USD price of any SPL token or memecoin by symbol or mint, incl. new launches, read onchain from Orca, Raydium CLMM, PumpSwap and launchpad bonding curves (no third-party API). Pass token (SOL, JUP, BONK, WIF... or mint). Returns price, supply, FDV, pools with depth, spread, confidence, slot. ${perCall(SOL_PRICE)}`,
       mimeType: "application/json",
       serviceName: "Solana Token Price",
-      tags: ["solana token price", "sol price", "spl token price", "pump.fun price", "memecoin price"],
+      tags: ["solana token price", "sol price", "spl token price", "new launch price", "memecoin price"],
       iconUrl: ICON_URL,
       extensions: {
         ...declareDiscoveryExtension({
           input: { token: "JUP" },
           inputSchema: {
-            properties: { token: { type: "string", minLength: 1, maxLength: 44, description: `Symbol (${SOLANA_PRICE_SYMBOLS.slice(0, 10).join(", ")}, ...) or SPL mint address (incl. pump.fun mints)` } },
+            properties: { token: { type: "string", minLength: 1, maxLength: 44, description: `Symbol (${SOLANA_PRICE_SYMBOLS.slice(0, 10).join(", ")}, ...) or SPL mint address (incl. new launches)` } },
             required: ["token"],
           },
           output: {
@@ -1091,17 +1092,17 @@ async function main() {
     "GET /rug-check": {
       accepts: accept(RUG_PRICE, RUG_PAY_TO_SVM, RUG_PAY_TO_EVM),
       description:
-        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for pump.fun memecoins, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 danger score and plain warning reasons. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
+        `${RUG_EDGE_SHORT} RugRadar: Solana rug check / rug pull checker for new Solana launches, plus BNB (four.meme), Base, Ethereum, Arbitrum via chain=. 0-100 danger score and plain warning reasons. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "RugRadar: Solana Rug Check & Token Safety Score",
-      tags: ["rug check", "rug pull checker", "solana token safety", "pump.fun rug check", "honeypot check"],
+      tags: ["rug check", "rug pull checker", "solana token safety", "new launch rug check", "honeypot check"],
       iconUrl: RUG_ICON_URL,
       extensions: {
         ...declareDiscoveryExtension({
           input: { token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", chain: "solana" },
           inputSchema: {
             properties: {
-              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
+              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. new launches) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
               chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
@@ -1138,7 +1139,7 @@ async function main() {
         // Oct 18: agent-job-first wording for the "token safety" / "is this token safe" / "token risk score" searches, where this
         // route was missing from Bazaar's top 20 (rug-check already ranks #1 for rug queries). Oct 19: "Solana token safety" back
         // in the name/description/tags (dropping it lost that search, #7 -> out of top 20).
-        `Token danger-warning check for agents: mint/freeze authority, concentrated supply, unlocked liquidity, live sell test. Score 0-100 with plain warning reasons. Warnings only — never a buy signal. Solana (pump.fun) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
+        `Token danger-warning check for agents: mint/freeze authority, concentrated supply, unlocked liquidity, live sell test. Score 0-100 with plain warning reasons. Warnings only — never a buy signal. Solana (new launches) default; Base/BNB/Ethereum/Arbitrum via chain=. ${perCall(RUG_PRICE)} 1 free full report/agent/day (${agentFreeCap()}/day total).`,
       mimeType: "application/json",
       serviceName: "RugRadar Token Danger Warnings (Solana + EVM)",
       tags: ["token safety", "token danger warnings", "solana token safety", "token risk score", "memecoin safety", "token security scan"],
@@ -1148,7 +1149,7 @@ async function main() {
           input: { token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", chain: "solana" },
           inputSchema: {
             properties: {
-              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
+              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. new launches) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
               chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
@@ -1192,7 +1193,7 @@ async function main() {
           input: { token: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", chain: "solana" },
           inputSchema: {
             properties: {
-              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. pump.fun) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
+              token: { type: "string", minLength: 32, maxLength: 44, description: "Solana SPL mint address (incl. new launches) or EVM token contract (0x...) on base/bnb/ethereum/arbitrum" },
               mint: { type: "string", minLength: 32, maxLength: 44, description: "Alias for token (same value); either token or mint is accepted" },
               chain: { type: "string", enum: ["solana", "base", "bnb", "ethereum", "arbitrum"], description: "default solana for Solana mints; 0x addresses auto-detect the EVM chain (fallback base)" },
             },
@@ -1660,7 +1661,7 @@ async function main() {
       `- GET ${PUBLIC_URL}/news?q=<keywords>  (${NEWS_PRICE}) — news search: recent headlines (outlet, link, publish time, match score) from the GDELT global news index (15-min updates), major publisher feeds and Hacker News. Optional hours=1-168 (default 72), limit=1-25 (default 10). Headlines + links only; use /read for full text.`,
       `- GET|POST ${PUBLIC_URL}/search?q=<query>  (${SEARCH_PRICE}) — web search API / SERP with page text: ranked results (title, url, domain, snippet, published) plus up to 1500 chars of cleaned main text per page, fetched live. Optional n=1-10 (default 5). POST takes JSON {"q": "...", "n": 5}. No API key; failed searches are not charged.`,
       `- GET ${PUBLIC_URL}/price?token=<symbol|address>  (${TOKEN_PRICE}, or ${PRICE_CREDITS} credit with X-RugRadar-Key: buy credits once, then call with your key) — crypto token price read onchain: USD price + 24h change + total supply + FDV from Uniswap v3 pools (ethereum, base, arbitrum, polygon) or Orca/Raydium/PumpSwap (solana): pools, depth, cross-pool spread, confidence, block. Optional chain=. Pools under $25k depth -> 422 (not charged).`,
-      `- GET ${PUBLIC_URL}/solana-price?token=<symbol|mint>  (${SOL_PRICE}) — Solana token price by symbol or SPL mint from Orca Whirlpool, Raydium CLMM, PumpSwap and pump.fun bonding curves (public RPC): price, pools, depth, spread, confidence, slot. Pools under $5k depth -> 422; under $25k flagged thinLiquidity.`,
+      `- GET ${PUBLIC_URL}/solana-price?token=<symbol|mint>  (${SOL_PRICE}) — Solana token price by symbol or SPL mint from Orca Whirlpool, Raydium CLMM, PumpSwap and launchpad bonding curves (public RPC): price, pools, depth, spread, confidence, slot. Pools under $5k depth -> 422; under $25k flagged thinLiquidity.`,
       `- GET ${PUBLIC_URL}/balance?address=<0x|name.eth|solana address>  (${BALANCE_PRICE}) — wallet balance: native + major tokens with USD values on ethereum, base, arbitrum, polygon (all in one call) or Solana. Optional chain=, tokens=<comma-separated contracts or mints>.`,
       `- GET ${PUBLIC_URL}/tx?hash=<0x hash|solana signature>  (${TX_PRICE}) — transaction lookup: status, block time, from/to, method, fee in USD, decoded token transfers (EVM chains auto-detected) or SOL/token balance changes (Solana). Optional chain=.`,
       `- GET ${PUBLIC_URL}/gas  (${GAS_PRICE}) — gas price tracker: base fee, slow/standard/fast priority fees, USD cost of a transfer, ERC-20 transfer and swap on ethereum, base, arbitrum, polygon + Solana priority fees. Optional chain=.`,
@@ -1876,7 +1877,7 @@ async function main() {
         "/solana-price": {
           get: {
             operationId: "solanaTokenPrice",
-            summary: "Solana token price by symbol or mint (Orca, Raydium, PumpSwap, pump.fun)",
+            summary: "Solana token price by symbol or mint (Orca, Raydium, PumpSwap, launchpads)",
             description: r["GET /solana-price"].description,
             tags: ["Crypto"],
             parameters: [qp("token", { type: "string", minLength: 1, maxLength: 44 }, true, "Symbol (SOL, JUP, BONK...) or SPL mint address")],
@@ -2022,6 +2023,21 @@ async function main() {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     if (q.length < 2 || q.length > 300) {
       res.status(400).json({ error: "bad_input", message: "q is required (2-300 chars). You were not charged." });
+      return;
+    }
+    // Jimmy Dec 8: a token address as the topic runs the RugRadar danger check (same output as paid /rug-check), never the research brief. Failures are uncharged 4xx/5xx.
+    const tokenAddr = tokenAddressInQuery(q);
+    if (tokenAddr) {
+      const t = await runTokenReport(tokenAddr, typeof req.query.chain === "string" ? req.query.chain.trim() : "", {
+        resolveChain: (tk, c) => resolveRugChain(tk, c),
+        check: (tk, c) => paidRugCheck(tk, c, { noCache: req.query.nocache === "1" }),
+        decorate: (raw) => ({ tensionLine: raw?.tensionLine ?? null, tip: creditTip(), freeFacts: freeFacts(raw), warnDetails: warnDetails(raw) }),
+        classify: (e) => (e instanceof SolanaInputError ? "input" : e instanceof RugBusyError ? "busy" : "other"),
+      });
+      if (t.status === 200) primeFromLimited(limitedReport(t.body), tokenAddr, t.chain!);
+      else if (t.status === 503 && !t.retryAfter) console.warn("[/report token] check failed");
+      if (t.retryAfter) res.set("Retry-After", "5");
+      res.status(t.status).json(t.body);
       return;
     }
     const body = await researchBrief(q, { lang: String(req.query.lang ?? "en"), depth: req.query.depth === "quick" ? "quick" : "standard" });
