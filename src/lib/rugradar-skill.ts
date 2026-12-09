@@ -16,7 +16,7 @@ export function rugradarAgentGuide(publicUrl: string, priceUsd = "0.01"): string
   return [
     `# ${DISPLAY_TITLE}`,
     "",
-    "On-chain rug and honeypot danger-warning check for token addresses on Solana (including pump.fun), Base, Ethereum, BNB Chain, and Arbitrum.",
+    "On-chain rug and honeypot danger-warning check for token addresses on Solana (including new launches), Base, Ethereum, BNB Chain, and Arbitrum.",
     "",
     "RugRadar reports **warnings only**. Never say or imply a token is \"safe\". Do not give financial advice. Call a contract or mint a **token address** (not a \"CA\").",
     "",

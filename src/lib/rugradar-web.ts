@@ -588,7 +588,7 @@ curl -s "${U}/rug-check?token=${DEV_MINT}"   # 402 + PAYMENT-REQUIRED header
 curl -s -H "X-RugRadar-Key: rr_YOURKEY" "${U}/rug-check?token=${DEV_MINT}"`;
   const c = agentSnippets(U), pre = (t: string) => `<pre>${escH(t)}</pre>`;
   const tools: [string, string, string][] = [
-    ["rug_check", "Full rug and safety report: 0-100 score plus authority, holder, liquidity, and creator warnings (Solana incl. pump.fun, BNB, Base, Ethereum, Arbitrum)", `$${p}`],
+    ["rug_check", "Full rug and safety report: 0-100 score plus authority, holder, liquidity, and creator warnings (Solana incl. new launches, BNB, Base, Ethereum, Arbitrum)", `$${p}`],
     ["honeypot_check", "Fast sellability/honeypot check: can I sell this token?", `$${p}`],
     ["token_price", "USD price and 24h change (not a rug or honeypot check). Buy credits once, then call with your key: half a credit per call", rp.price],
     ["watch_token", "Watch one Solana token; signed webhook alert on dev sells, liquidity drop, new mint/freeze authority, score jump, can't sell", "$0.05 / 24h, $0.10 / 48h"],
@@ -709,7 +709,7 @@ function rugMcpTools(price: string) {
     shareUrl: { type: "string" }, paidWith: { type: "string" }, credits_remaining: { type: "number" },
   });
   return [
-    { name: "rug_check", description: `Use for a full rug and safety report on one token (Solana incl. pump.fun, BNB, Base, Ethereum or Arbitrum): 0-100 risk score, plain danger warnings, and authority, holder, liquidity, and creator findings, plus a buyer summary. For a fast sellability/honeypot check only, use honeypot_check. For USD price and 24h change, use token_price. ${p} per check; pass a RugRadar credit key (api_key or header X-RugRadar-Key) or pay the x402 requirement. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
+    { name: "rug_check", description: `Use for a full rug and safety report on one token (Solana incl. new launches, BNB, Base, Ethereum or Arbitrum): 0-100 risk score, plain danger warnings, and authority, holder, liquidity, and creator findings, plus a buyer summary. For a fast sellability/honeypot check only, use honeypot_check. For USD price and 24h change, use token_price. ${p} per check; pass a RugRadar credit key (api_key or header X-RugRadar-Key) or pay the x402 requirement. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
     { name: "honeypot_check", description: `Use for a fast sellability/honeypot check ("can I sell this token?"): simulated buy/sell and tax on EVM; live Jupiter sell quote plus freeze/mint authority and token-2022 transfer controls on Solana; 0-100 risk score. For a full rug and safety report (authority, holders, liquidity, creator warnings), use rug_check. For USD price and 24h change, use token_price. ${p} per check. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
   ];
 }
