@@ -1,4 +1,5 @@
 import { solanaExtra, evmExtra, buyerSummary, type Extra } from "./rug-extra.js";
+import { withChecksSummary } from "./checks-summary.js";
 import { applyEvmSellWarnings, evmDecimals, evmSellAmount, evmSellQuote } from "./evm-sell.js";
 /**
  * Solana rug check: heuristic 0-100 risk score for an SPL mint from free public data only
@@ -564,7 +565,7 @@ export function finalizeReport(v: any) {
     out = { ...v, riskScore: score, riskLevel: level, verdict: verdictOf(level), checks, reasons: [...(Array.isArray(v.reasons) ? v.reasons : []), ...add.map((x) => x.detail)],
       buyerSummary: buyerSummary(level, checks.filter((x: any) => x.points > 0).map((x: any) => x.detail), v.confidence) };
   }
-  return { ...out, tensionLine: tensionFor(out) };
+  return withChecksSummary({ ...out, tensionLine: tensionFor(out) });
 }
 async function rugCheckUncached(mintRaw: string, chainRaw = "solana") {
   const c0 = (chainRaw || "solana").toLowerCase(); const chain = ALIAS[c0] ?? c0;

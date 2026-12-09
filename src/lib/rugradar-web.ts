@@ -89,6 +89,7 @@ export function limitedReport(full: any) {
     hiddenWarnings: all.filter((c: any) => c && !LIMITED_CHECKS.has(c.check) && !(c.check === "deployer_history" && full?.chain !== "solana") && Number(c.points) > 0 && WARN[c.check]).length,
     socialLinks: Array.isArray(links) ? links : null, freeFacts: freeFacts(full), tensionLine: tensionFor(full, Date.now(), { hideCreatorHistory: full?.chain === "solana" }), warnDetails: warnDetails(full),
     facts: { tokenName: pick("tokenName"), tokenSymbol: pick("tokenSymbol"), tokenImage: pick("tokenImage"), mintAuthority: pick("mintAuthority"), freezeAuthority: pick("freezeAuthority"), top1Pct: pick("top1Pct"), top10Pct: pick("top10Pct"), holderCount: pick("holderCount"), ageHours: pick("ageHours"), liquidityUsd: pick("liquidityUsd"), marketUnknown: pick("marketUnknown"), volume24hUsd: pick("volume24hUsd"), buys24h: pick("buys24h"), sells24h: pick("sells24h"), priceChange24hPct: pick("priceChange24hPct") },
+    ...(full?.checksSummary ? { checksSummary: full.checksSummary } : {}),
     lockedSignals: LOCKED_SIGNALS, unlock: "Credits unlock the full report (paste a credit key above, or send X-RugRadar-Key).",
     generatedAt: full?.generatedAt ?? new Date().toISOString(),
   };
@@ -469,8 +470,10 @@ function render(j,t){out.textContent='';const c=el('div','card res'),ws=warnings
  const tok=el('div','tok'),info=el('div'),lt=(tk.s||tk.n||String(j.token||'?')).slice(0,2).toUpperCase(),av=el('div','av',lt);if(tk.img){const im=el('img');im.alt='';im.referrerPolicy='no-referrer';im.loading='lazy';im.onerror=()=>{im.remove();av.textContent=lt};im.src=tk.img;av.textContent='';av.append(im)}tok.append(av);
  info.append(el('b',null,tk.line||short(j.token)),el('div','addr',[tk.line?short(j.token):null,CFG.chains[j.chain]||j.chain,ageTxt(fa.ageHours)].filter(Boolean).join(' \u00b7 ')));tok.append(info);const sw=socials(j);if(sw)tok.append(sw);c.append(tok);
  c.append(verdictBox(j,ws));
+ if(j.checksSummary&&j.checksSummary.line)c.append(el('div','note cksum',j.checksSummary.line));
  if(typeof SWAPHOOK==='function'&&j.token===t&&shownLevel(j,ws)==='low'){const sb=SWAPHOOK(j);if(sb)c.append(sb)}
  const wc=el('div','wcards');ws.slice(0,3).forEach(w=>wc.append(card(w,j,true)));if(ws.length)c.append(wc);
+ const cs=j.checksSummary;if(cs&&Array.isArray(cs.passedChecks)&&cs.passedChecks.length){const pd=el('details','quiet ckpass');pd.append(el('summary',null,'Passed checks ('+cs.passedChecks.length+')'));const ul=el('ul','cklist');cs.passedChecks.forEach(n=>ul.append(el('li',null,n)));pd.append(ul);c.append(pd)}
  const full=!(j.report==='limited'&&j.checks);
  if(!full){c.append(el('div','unlockwhat','Full report also shows: live chart, dev activity, biggest buys/sells.'));c.append(lockedPanel('','Unlock for $'+CFG.p,'Buying lots of checks? Credit packs →'));c.append(el('div','tease',j.lockedTeaser||'Full report'));c.append(el('div','note','1 free check used today, full report is $'+CFG.p));c.append(shareBar(j,ws))}
  else if(Array.isArray(j.checks)){const fr=rrFree(j.checks,CFG.lim,CFG.warn);c.append(shareBar({riskScore:fr.sc,riskLevel:fr.lv,token:j.token,chain:j.chain,facts:fa},fr.ws))}
@@ -511,7 +514,7 @@ function page(d: WebDeps, promo = false) {
   const U = d.publicUrl, p = d.priceUsd, FC = promo ? FREE_COPY_PROMO : FREE_COPY;
   const faq = [
     ["Is RugRadar free?", `People get ${FC} ${promo ? "The free full report includes the live chart, dev and sniper wallets, biggest buys and sells and the sell test." : "The free check gives a 0-100 risk score with plain danger warnings and basic checks only; the full report adds the live chart, dev and sniper wallets, biggest buys and sells and the sell test."} Prepaid credits cost $${p} per full report (buy 1 to 1,000). Agents pay $${p} per call via x402 or use a credit key.`],
-    ["Which chains does the rug check support?", "Solana (including pump.fun tokens), BNB Chain (four.meme), Base, Ethereum and Arbitrum. Chain is detected from the address."],
+    ["Which chains does the rug check support?", "Solana (including launchpad tokens), BNB Chain (four.meme), Base, Ethereum and Arbitrum. Chain is detected from the address."],
     ["What does the full report add?", "More danger warnings that free checkers usually miss, in plain words, plus a can-you-sell result."],
     ["What does a low score mean?", "No danger warnings were found in public on-chain data. Danger warnings only \u00b7 based on public on-chain data."],
   ];
@@ -525,7 +528,7 @@ function page(d: WebDeps, promo = false) {
   const json = (o: unknown) => JSON.stringify(o).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RugRadar: Free Solana Rug Check & Honeypot Checker</title>
-<meta name="description" content="Free rug pull checker and honeypot check for new tokens on Solana (pump.fun), BNB, Base, Ethereum and Arbitrum. Paste a token address, get a 0-100 risk score with plain danger warnings. 1 free check every day.">
+<meta name="description" content="Free rug pull checker and honeypot check for new tokens on Solana (including launchpad tokens), BNB, Base, Ethereum and Arbitrum. Paste a token address, get a 0-100 risk score with plain danger warnings. 1 free check every day.">
 <link rel="canonical" href="${U}/rugradar"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/rugradar/rug-radar-32.png"><link rel="apple-touch-icon" href="/rugradar/rug-radar-192.png">
 <meta property="og:type" content="website"><meta property="og:title" content="RugRadar: free rug check & honeypot checker"><meta property="og:description" content="0-100 token risk score with plain danger warnings. Solana, BNB, Base, Ethereum, Arbitrum."><meta property="og:url" content="${U}/rugradar"><meta property="og:image" content="${U}/rugradar/preview-x402-v2.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${U}/rugradar/preview-x402-v2.png">
 <script type="application/ld+json">${json(ld)}</script>
@@ -707,6 +710,7 @@ function rugMcpTools(price: string) {
     buyerSummary: { type: "string", description: "Buyer-facing summary of the overall report" },
     facts: { type: "object", description: "Named safety fields (authority, holders, liquidity, age, and related public facts)" },
     shareUrl: { type: "string" }, paidWith: { type: "string" }, credits_remaining: { type: "number" },
+    checksSummary: { type: "object", description: "How many danger checks ran on this token: run, flagged, passed, couldNotCheck, passedChecks (plain names), line (one-line summary)", properties: { run: { type: "number" }, flagged: { type: "number" }, passed: { type: "number" }, couldNotCheck: { type: "number" }, passedChecks: { type: "array", items: { type: "string" } }, line: { type: "string" } } },
   });
   return [
     { name: "rug_check", description: `Use for a full rug and safety report on one token (Solana incl. new launches, BNB, Base, Ethereum or Arbitrum): 0-100 risk score, plain danger warnings, and authority, holder, liquidity, and creator findings, plus a buyer summary. For a fast sellability/honeypot check only, use honeypot_check. For USD price and 24h change, use token_price. ${p} per check; pass a RugRadar credit key (api_key or header X-RugRadar-Key) or pay the x402 requirement. If chain is omitted, Solana mints default to solana and 0x addresses auto-detect the EVM chain (most DexScreener liquidity; fallback Base). ${FREE_NOTE} ${PAY_CREDITS}`, inputSchema: schema, outputSchema: rugOut, annotations: RO },
