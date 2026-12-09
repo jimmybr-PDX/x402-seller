@@ -1234,10 +1234,10 @@ async function main() {
         payTo: NETWORK_INFO[network]!.family === "svm" ? RUG_PAY_TO_SVM : RUG_PAY_TO_EVM,
         maxTimeoutSeconds: 300,
       })),
-      description: `RugRadar Watch + Alert: watch one Solana token (pump.fun incl.) for 24h ($0.05) or 48h ($0.10). Re-checked about every 10 min; signed webhook alert when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+ points, or it can't be sold.`,
+      description: `RugRadar Watch + Alert: watch one Solana token (including launchpad tokens) for 24h ($0.05) or 48h ($0.10). Re-checked about every 10 min; signed webhook alert when the dev sells, liquidity drops 30%+, mint/freeze authority appears, risk score jumps 20+ points, or it can't be sold.`,
       mimeType: "application/json",
       serviceName: "RugRadar Watch + Alert (token rug alerts)",
-      tags: ["rug alert", "token watch", "pump.fun alert", "dev sell alert", "liquidity alert"],
+      tags: ["rug alert", "token watch", "launchpad token alert", "dev sell alert", "liquidity alert"],
       iconUrl: RUG_ICON_URL,
       extensions: {
         ...declareDiscoveryExtension({
