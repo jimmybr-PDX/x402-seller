@@ -36,6 +36,7 @@ import { createCdpFacilitatorClient, getCdpDefaultSchemes, getCdpExtensionRegist
 import { HTTPFacilitatorClient, x402HTTPResourceServer, x402ResourceServer } from "@x402/core/server";
 import { paymentMiddlewareFromHTTPServer } from "@x402/express";
 import { challengeBodyMiddleware } from "./lib/challenge-body.js";
+import { probeLimiter } from "./lib/probe-limit.js";
 import { declareDiscoveryExtension, bazaarResourceServerExtension, validateBazaarRouteExtensions } from "@x402/extensions/bazaar";
 import { BUILDER_CODE, declareBuilderCodeExtension } from "@x402/extensions/builder-code";
 import express, { type Request, type Response, type NextFunction } from "express";
@@ -1529,6 +1530,14 @@ async function main() {
   if (!resourceServer.hasExtension("bazaar")) resourceServer.registerExtension(bazaarResourceServerExtension as any);
   const mwView = new Proxy(server as any, { get: (t, k) => { if (k === "routes") return {}; const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; } });
   // Dec 7: copy x402Version + accepts from the PAYMENT-REQUIRED header into the 402 JSON body (header unchanged).
+  // Dec 11: repeat unpaid probes (same IP+UA+route) get a slim but still payable challenge; floods get a tiny 429. First looks and payers are untouched.
+  app.use(probeLimiter({
+    openapi: `${PUBLIC_URL}/openapi.json`,
+    isPaidPath: (p) => p in PAID,
+    exempt: (req) => classify(req.method, String(req.header("user-agent") ?? "")).agent === "cdp-bazaar",
+    fullPerRoute: Number(process.env.PROBE_FULL_PER_ROUTE ?? 2),
+    maxPerClient: Number(process.env.PROBE_MAX_PER_HOUR ?? 60),
+  }).middleware);
   app.use(challengeBodyMiddleware);
   app.use(paymentMiddlewareFromHTTPServer(mwView));
   setTimeout(() => {
