@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { probeLimiter, slimChallenge, slimBody } from "../src/lib/probe-limit.js";
+import { probeLimiter, slimChallenge, slimBody, clientIp } from "../src/lib/probe-limit.js";
 import { challengeBodyMiddleware } from "../src/lib/challenge-body.js";
 
 const accepts = [{ scheme: "exact", network: "eip155:8453", amount: "10000", asset: "0xabc", payTo: "0xdef", maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" } }];
@@ -111,3 +111,20 @@ test("counter maps stay capped", async () => {
   } finally { srv.close(); }
 });
 
+
+test("client IP comes from edge headers / left-most X-Forwarded-For, not the changing proxy hop", async () => {
+  const mk = (headers: Record<string, string>, ip = "172.70.0.9") => ({ ip, header: (n: string) => headers[n.toLowerCase()] }) as any;
+  assert.equal(clientIp(mk({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" })), "1.2.3.4");
+  assert.equal(clientIp(mk({ "true-client-ip": "5.6.7.8" })), "5.6.7.8");
+  assert.equal(clientIp(mk({ "x-forwarded-for": "8.8.8.8, 172.70.1.1, 10.0.0.2" })), "8.8.8.8");
+  assert.equal(clientIp(mk({})), "172.70.0.9");
+  // same caller arriving via different Cloudflare hops still counts as one client
+  const clock = { t: 1 };
+  const { srv, base } = await boot(clock, { fullPerRoute: 1 });
+  try {
+    const h = (hop: string) => ({ "user-agent": "bot", "x-forwarded-for": "7.7.7.7, " + hop });
+    assert.equal((await fetch(base + "/price", { headers: h("172.70.0.1") })).headers.get("payment-required"), hdr);
+    const second = await fetch(base + "/price", { headers: h("172.71.0.2") });
+    assert.ok(second.headers.get("payment-required")!.length < hdr.length / 3, "slim on the second look from a different edge hop");
+  } finally { srv.close(); }
+});

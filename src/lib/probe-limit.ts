@@ -24,6 +24,17 @@ export type ProbeLimitOpts = {
 
 type Slot = { start: number; n: number };
 
+/**
+ * Real caller IP. Behind Render + Cloudflare, req.ip (trust proxy 1) is a Cloudflare edge address that changes from
+ * request to request, so the same bot would never match itself. Prefer the edge-supplied client headers, then the
+ * left-most X-Forwarded-For entry. A spoofed header can only help a caller dodge slimming, never hurt a payer.
+ */
+export function clientIp(req: Request): string {
+  const h = (n: string) => String(req.header(n) ?? "").trim();
+  const one = h("cf-connecting-ip") || h("true-client-ip") || h("x-forwarded-for").split(",")[0]!.trim();
+  return (one || req.ip || "").slice(0, 64);
+}
+
 export function slimChallenge(headerValue: string): string | null {
   try {
     const d = JSON.parse(Buffer.from(headerValue, "base64").toString("utf8"));
@@ -92,7 +103,7 @@ export function probeLimiter(opts: ProbeLimitOpts & { openapi: string }) {
     const unpaid = !req.header("payment-signature") && !req.header("x-payment") && !req.header("x-rugradar-key");
     if (!unpaid || !opts.isPaidPath(req.path) || opts.exempt?.(req)) return next();
     const ua = String(req.header("user-agent") ?? "").slice(0, 120);
-    const ck = (req.ip ?? "") + "|" + ua;
+    const ck = clientIp(req) + "|" + ua;
     const rk = ck + "|" + req.path;
     const cs = read(perClient, ck);
     if (cs && cs.n >= maxPerClient) {
