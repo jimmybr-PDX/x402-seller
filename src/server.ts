@@ -63,6 +63,7 @@ import { rugCheck, RugBusyError, flaggedWallets } from "./lib/rug.js";
 import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails, resolveRugChain } from "./lib/rugradar-web.js";
 import { createRecent } from "./lib/rugradar-recent.js";
 import { createWalletHistory } from "./lib/wallet-history.js";
+import { OWNER_CHECKS_PATH, ownerChecksHandler } from "./lib/owner-checks.js";
 import { createWatcher, WATCH_PLANS, planOf, type Watch } from "./lib/watch.js";
 import { registerWatchRoutes, watchKeyMiddleware, watchPaidHandler, createWithCredits, watchConfig, listWatchesForKey, cancelWatchForKey, type WatchRouteDeps } from "./lib/watch-routes.js";
 import { initCredits, issueKey, issueKeyOnce, isRedeemed, revokeKey, spend, refund, balance as creditBalance, creditsStatus, canSell , spendN, refundN, spendFrac, refundFrac, loadDoc, saveDoc, saveDocs, listDocs, syncStore, loadRaw, saveStoreFiles } from "./lib/credits.js";
@@ -465,7 +466,7 @@ async function main() {
           query: String(req.query.q ?? req.body?.q ?? req.query.url ?? req.query.token ?? req.query.address ?? req.query.hash ?? req.query.chain ?? "").slice(0, 200),
         });
         const rr = (req as any).rrCheck as { token: string; chain: string; score: unknown } | undefined;
-        if (RUG_PATHS.has(p) && rr && pr.payer) void walletHistory.log(String(pr.payer), rr.chain, rr.token, rr.score, "x402");
+        if (RUG_PATHS.has(p) && rr && pr.payer) void walletHistory.log(String(pr.payer), rr.chain, rr.token, rr.score, "x402", { route: p, tx: pr.transaction ?? null });
       }
     });
     next();
@@ -1632,6 +1633,8 @@ async function main() {
     else res.json(data);
   });
   // Slim paid-counter feed for the box health monitor (avoids downloading the full /stats dump every 5 min).
+  // Private, owner-only: paid RugRadar checks (payer, token, time) for the paper caller-wallet tracker. Never public.
+  app.get(OWNER_CHECKS_PATH, ownerChecksHandler(PAYMENTS_LOG, () => walletHistory.all()));
   app.get("/stats/payments", (_req, res) => {
     res.set("Cache-Control", "no-store").json(paymentsSnapshot(Object.keys(PAID)));
   });

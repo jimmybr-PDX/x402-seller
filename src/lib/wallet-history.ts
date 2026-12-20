@@ -9,7 +9,7 @@ import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, 
 import { verifyMessage } from "viem";
 
 export const WH_DOC = "wallet-checks.json", MAX_ROWS = 5000, PER_WALLET = 50, FLUSH_MS = 60_000;
-export type WRow = { w: string; c: string; t: string; s: number | null; at: number; src: "x402" | "connected" };
+export type WRow = { w: string; c: string; t: string; s: number | null; at: number; src: "x402" | "connected"; r?: string; x?: string };
 type Doc = { v: 1; rows: WRow[] };
 export type WhStore = { load: (name: string) => Promise<Doc | null>; save: (docs: Record<string, Doc>, msg: string) => Promise<void> };
 
@@ -73,12 +73,12 @@ export function createWalletHistory(store: WhStore, opts: { flushMs?: number; no
     try { await store.save({ [WH_DOC]: { v: 1, rows } }, "wallet history"); } catch { dirty = true; if (!timer) { timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, flushMs * 4); timer.unref?.(); } }
   }
   /** Log one check. Never throws. */
-  async function log(wallet: string, chain: string, token: string, score: unknown, src: WRow["src"]) {
+  async function log(wallet: string, chain: string, token: string, score: unknown, src: WRow["src"], extra?: { route?: string; tx?: string | null }) {
     try {
       const w = normWallet(String(wallet || "").trim()), t = String(token || "").trim();
       if (!(isEvmAddr(w) || isSolAddr(w)) || !t || t.length > 64 || !chain || chain.length > 12) return;
       const r = await load(), s = Number(score);
-      r.push({ w, c: chain, t, s: Number.isFinite(s) ? Math.round(s) : null, at: now(), src });
+      r.push({ w, c: chain, t, s: Number.isFinite(s) ? Math.round(s) : null, at: now(), src, ...(extra?.route ? { r: String(extra.route).slice(0, 32) } : {}), ...(extra?.tx ? { x: String(extra.tx).slice(0, 100) } : {}) });
       if (r.length > MAX_ROWS) r.splice(0, r.length - MAX_ROWS);
       dirty = true;
       if (!timer) { timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, flushMs); timer.unref?.(); }
@@ -94,6 +94,8 @@ export function createWalletHistory(store: WhStore, opts: { flushMs?: number; no
     }
     return out;
   }
-  return { log, list, flush, size: () => rows?.length ?? 0 };
+  /** All rows incl. not-yet-flushed ones (owner-only reader). */
+  async function all(): Promise<WRow[]> { return (await load()).slice(); }
+  return { log, list, flush, all, size: () => rows?.length ?? 0 };
 }
 export type WalletHistory = ReturnType<typeof createWalletHistory>;
