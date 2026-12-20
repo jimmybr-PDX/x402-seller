@@ -33,3 +33,19 @@ test("merge wallet-checks + payments, dedupe, since/limit", () => {
   assert.equal(p.count, 1); assert.equal(p.more, true); assert.equal(p.total, 2);
   assert.equal(pageChecks(m, undefined, "99999").count, 3);
 });
+test("baseline fields: stored from report, exposed, null on old rows", async () => {
+  const wh = await import("../src/lib/wallet-history.js");
+  const b = wh.baselineOf({ facts: { priceUsd: 0.002, liquidityUsd: 5000, volume24hUsd: 900, symbol: "ABC" }, buyer: { marketCapUsd: 120000 } });
+  assert.deepEqual(b, { p: 0.002, mc: 120000, liq: 5000, vol: 900, sym: "ABC" });
+  assert.equal(wh.baselineOf({ facts: { priceUsd: "0.5", marketCapUsd: 77, tokenSymbol: "EV" } }).mc, 77);
+  let saved: any = null;
+  const h = wh.createWalletHistory({ load: async () => saved, save: async (d: any) => { saved = d["wallet-checks.json"]; } }, { flushMs: 5 });
+  await h.log("0xabcdef0000000000000000000000000000000001", "base", "0x" + "1".repeat(40), 40, "x402", { route: "/rug-check", tx: "0xt", base: b });
+  await h.flush();
+  const rows = await h.all();
+  assert.equal(rows[0].p, 0.002); assert.equal(rows[0].mc, 120000); assert.equal(rows[0].sym, "ABC");
+  const t0 = Date.now();
+  const m = mergeChecks([...rows, { w: "SoLpayer", c: "solana", t: "So11111111111111111111111111111111111111112", s: 1, at: t0 - 1000, src: "x402" }] as any, []);
+  assert.equal(m[0]!.priceUsd, null); assert.equal(m[0]!.symbol, null);
+  assert.equal(m[1]!.priceUsd, 0.002); assert.equal(m[1]!.marketCapUsd, 120000); assert.equal(m[1]!.liquidityUsd, 5000); assert.equal(m[1]!.volume24hUsd, 900); assert.equal(m[1]!.symbol, "ABC");
+});

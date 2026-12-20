@@ -9,7 +9,9 @@ import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, 
 import { verifyMessage } from "viem";
 
 export const WH_DOC = "wallet-checks.json", MAX_ROWS = 5000, PER_WALLET = 50, FLUSH_MS = 60_000;
-export type WRow = { w: string; c: string; t: string; s: number | null; at: number; src: "x402" | "connected"; r?: string; x?: string };
+export type WRow = { w: string; c: string; t: string; s: number | null; at: number; src: "x402" | "connected"; r?: string; x?: string; p?: number; mc?: number; liq?: number; vol?: number; sym?: string };
+/** Check-time market baseline (already fetched by the check; no extra calls). */
+export type WBase = { p?: number | null; mc?: number | null; liq?: number | null; vol?: number | null; sym?: string | null };
 type Doc = { v: 1; rows: WRow[] };
 export type WhStore = { load: (name: string) => Promise<Doc | null>; save: (docs: Record<string, Doc>, msg: string) => Promise<void> };
 
@@ -63,6 +65,20 @@ export function sessionWallet(tok: unknown, now = Date.now()): string | null {
   return a;
 }
 
+const fin = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : typeof x === "string" && x.trim() !== "" && Number.isFinite(Number(x)) ? Number(x) : null);
+function baseFields(b?: WBase): Partial<WRow> {
+  if (!b) return {};
+  const o: Partial<WRow> = {};
+  for (const k of ["p", "mc", "liq", "vol"] as const) { const v = fin(b[k]); if (v != null) o[k] = v; }
+  if (typeof b.sym === "string" && b.sym.trim()) o.sym = b.sym.trim().slice(0, 24);
+  return o;
+}
+/** Pull the check-time baseline out of a RugRadar report the handler already built (Solana: mcap in buyer; EVM: mcap in facts). */
+export function baselineOf(raw: any): WBase {
+  const f = raw?.facts ?? {}, b = raw?.buyer && typeof raw.buyer === "object" ? raw.buyer : {};
+  return { p: fin(f.priceUsd), mc: fin(f.marketCapUsd) ?? fin(b.marketCapUsd) ?? fin(f.fdvUsd) ?? fin(b.fdvUsd), liq: fin(f.liquidityUsd), vol: fin(f.volume24hUsd) ?? fin(b.volume24hUsd), sym: typeof f.symbol === "string" ? f.symbol : typeof f.tokenSymbol === "string" ? f.tokenSymbol : null };
+}
+
 export function createWalletHistory(store: WhStore, opts: { flushMs?: number; now?: () => number } = {}) {
   const now = opts.now ?? Date.now, flushMs = opts.flushMs ?? FLUSH_MS;
   let rows: WRow[] | null = null, loading: Promise<WRow[]> | null = null, dirty = false, timer: NodeJS.Timeout | null = null;
@@ -73,12 +89,12 @@ export function createWalletHistory(store: WhStore, opts: { flushMs?: number; no
     try { await store.save({ [WH_DOC]: { v: 1, rows } }, "wallet history"); } catch { dirty = true; if (!timer) { timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, flushMs * 4); timer.unref?.(); } }
   }
   /** Log one check. Never throws. */
-  async function log(wallet: string, chain: string, token: string, score: unknown, src: WRow["src"], extra?: { route?: string; tx?: string | null }) {
+  async function log(wallet: string, chain: string, token: string, score: unknown, src: WRow["src"], extra?: { route?: string; tx?: string | null; base?: WBase }) {
     try {
       const w = normWallet(String(wallet || "").trim()), t = String(token || "").trim();
       if (!(isEvmAddr(w) || isSolAddr(w)) || !t || t.length > 64 || !chain || chain.length > 12) return;
       const r = await load(), s = Number(score);
-      r.push({ w, c: chain, t, s: Number.isFinite(s) ? Math.round(s) : null, at: now(), src, ...(extra?.route ? { r: String(extra.route).slice(0, 32) } : {}), ...(extra?.tx ? { x: String(extra.tx).slice(0, 100) } : {}) });
+      r.push({ w, c: chain, t, s: Number.isFinite(s) ? Math.round(s) : null, at: now(), src, ...(extra?.route ? { r: String(extra.route).slice(0, 32) } : {}), ...(extra?.tx ? { x: String(extra.tx).slice(0, 100) } : {}), ...baseFields(extra?.base) });
       if (r.length > MAX_ROWS) r.splice(0, r.length - MAX_ROWS);
       dirty = true;
       if (!timer) { timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, flushMs); timer.unref?.(); }

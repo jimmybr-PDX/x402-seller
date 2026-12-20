@@ -62,7 +62,7 @@ import { parseBatchInput, batchCount, batchPrice, validateItems, runBatch, batch
 import { rugCheck, RugBusyError, flaggedWallets } from "./lib/rug.js";
 import { registerRugradarWeb, primeFromLimited, limitedReport, freeFacts, warnDetails, resolveRugChain } from "./lib/rugradar-web.js";
 import { createRecent } from "./lib/rugradar-recent.js";
-import { createWalletHistory } from "./lib/wallet-history.js";
+import { createWalletHistory, baselineOf } from "./lib/wallet-history.js";
 import { OWNER_CHECKS_PATH, ownerChecksHandler } from "./lib/owner-checks.js";
 import { createWatcher, WATCH_PLANS, planOf, type Watch } from "./lib/watch.js";
 import { registerWatchRoutes, watchKeyMiddleware, watchPaidHandler, createWithCredits, watchConfig, listWatchesForKey, cancelWatchForKey, type WatchRouteDeps } from "./lib/watch-routes.js";
@@ -466,7 +466,7 @@ async function main() {
           query: String(req.query.q ?? req.body?.q ?? req.query.url ?? req.query.token ?? req.query.address ?? req.query.hash ?? req.query.chain ?? "").slice(0, 200),
         });
         const rr = (req as any).rrCheck as { token: string; chain: string; score: unknown } | undefined;
-        if (RUG_PATHS.has(p) && rr && pr.payer) void walletHistory.log(String(pr.payer), rr.chain, rr.token, rr.score, "x402", { route: p, tx: pr.transaction ?? null });
+        if (RUG_PATHS.has(p) && rr && pr.payer) void walletHistory.log(String(pr.payer), rr.chain, rr.token, rr.score, "x402", { route: p, tx: pr.transaction ?? null, base: (rr as any).base });
       }
     });
     next();
@@ -2243,7 +2243,7 @@ async function main() {
         if (!token) throw new SolanaInputError("token is required (Solana mint address or 0x contract; chain auto-detected if omitted)");
         const chain = await resolveRugChain(token, qs(req.query.chain));
         const raw = await paidRugCheck(token, chain, { noCache: req.query.nocache === "1" }); const out = { ...raw, tensionLine: raw?.tensionLine ?? null, tip: creditTip(), freeFacts: freeFacts(raw), warnDetails: warnDetails(raw) };
-        (req as any).rrCheck = { token: String(raw?.token ?? token), chain: String(raw?.chain ?? chain), score: raw?.riskScore };
+        (req as any).rrCheck = { token: String(raw?.token ?? token), chain: String(raw?.chain ?? chain), score: raw?.riskScore, base: baselineOf(raw) };
         if (!out.error) primeFromLimited(limitedReport(out), token, chain);
         return out;
       },

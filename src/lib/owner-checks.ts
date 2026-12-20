@@ -32,13 +32,13 @@ export function headerKey(req: Request): string {
   return m ? m[1]! : "";
 }
 
-export type OwnerCheck = { payer: string; chain: string | null; token: string; route: string | null; score: number | null; tx: string | null; timestamp: string; at: number };
+export type OwnerCheck = { payer: string; chain: string | null; token: string; route: string | null; score: number | null; tx: string | null; timestamp: string; at: number; priceUsd: number | null; marketCapUsd: number | null; liquidityUsd: number | null; volume24hUsd: number | null; symbol: string | null };
 type Pay = { type?: string; confirmed?: boolean; route?: string; payer?: string | null; transaction?: string | null; query?: string; at?: string };
 
 export function mergeChecks(wh: WRow[], pays: Pay[]): OwnerCheck[] {
   const out: OwnerCheck[] = [];
   const paid = wh.filter((r) => r && r.src === "x402" && r.w && r.t && Number.isFinite(r.at));
-  for (const r of paid) out.push({ payer: normWallet(r.w), chain: r.c || null, token: r.t, route: r.r ?? null, score: r.s ?? null, tx: r.x ?? null, timestamp: new Date(r.at).toISOString(), at: r.at });
+  for (const r of paid) out.push({ payer: normWallet(r.w), chain: r.c || null, token: r.t, route: r.r ?? null, score: r.s ?? null, tx: r.x ?? null, timestamp: new Date(r.at).toISOString(), at: r.at, priceUsd: r.p ?? null, marketCapUsd: r.mc ?? null, liquidityUsd: r.liq ?? null, volume24hUsd: r.vol ?? null, symbol: r.sym ?? null });
   const used = new Set<number>();
   for (const p of pays) {
     if (!p || p.type !== "settlement" || !p.confirmed || !p.payer || !p.at) continue;
@@ -62,7 +62,7 @@ export function mergeChecks(wh: WRow[], pays: Pay[]): OwnerCheck[] {
     }
     if (best >= 0) { used.add(best); const o = out[best]!; o.route ??= route; o.tx ??= tx; continue; }
     if (tx && out.some((o) => o.tx === tx && o.token.toLowerCase() === token.toLowerCase())) continue;
-    out.push({ payer, chain: token.startsWith("0x") ? null : "solana", token, route, score: null, tx, timestamp: new Date(at).toISOString(), at });
+    out.push({ payer, chain: token.startsWith("0x") ? null : "solana", token, route, score: null, tx, timestamp: new Date(at).toISOString(), at, priceUsd: null, marketCapUsd: null, liquidityUsd: null, volume24hUsd: null, symbol: null });
   }
   return out.sort((a, b) => a.at - b.at);
 }
