@@ -76,7 +76,7 @@ function baseFields(b?: WBase): Partial<WRow> {
 /** Pull the check-time baseline out of a RugRadar report the handler already built (Solana: mcap in buyer; EVM: mcap in facts). */
 export function baselineOf(raw: any): WBase {
   const f = raw?.facts ?? {}, b = raw?.buyer && typeof raw.buyer === "object" ? raw.buyer : {};
-  return { p: fin(f.priceUsd), mc: fin(f.marketCapUsd) ?? fin(b.marketCapUsd) ?? fin(f.fdvUsd) ?? fin(b.fdvUsd), liq: fin(f.liquidityUsd), vol: fin(f.volume24hUsd) ?? fin(b.volume24hUsd), sym: typeof f.symbol === "string" ? f.symbol : typeof f.tokenSymbol === "string" ? f.tokenSymbol : null };
+  return { p: fin(f.priceUsd), mc: fin(f.marketCapUsd) ?? fin(b.marketCapUsd) ?? fin(f.fdvUsd) ?? fin(b.fdvUsd), liq: fin(f.liquidityUsd), vol: fin(f.volume24hUsd) ?? fin(b.volume24hUsd), sym: typeof f.tokenSymbol === "string" ? f.tokenSymbol : null };
 }
 
 export function createWalletHistory(store: WhStore, opts: { flushMs?: number; now?: () => number } = {}) {
