@@ -35,7 +35,7 @@ test("merge wallet-checks + payments, dedupe, since/limit", () => {
 });
 test("baseline fields: stored from report, exposed, null on old rows", async () => {
   const wh = await import("../src/lib/wallet-history.js");
-  const b = wh.baselineOf({ facts: { priceUsd: 0.002, liquidityUsd: 5000, volume24hUsd: 900, symbol: "ABC" }, buyer: { marketCapUsd: 120000 } });
+  const b = wh.baselineOf({ facts: { priceUsd: 0.002, liquidityUsd: 5000, volume24hUsd: 900, tokenSymbol: "ABC" }, buyer: { marketCapUsd: 120000 } });
   assert.deepEqual(b, { p: 0.002, mc: 120000, liq: 5000, vol: 900, sym: "ABC" });
   assert.equal(wh.baselineOf({ facts: { priceUsd: "0.5", marketCapUsd: 77, tokenSymbol: "EV" } }).mc, 77);
   let saved: any = null;
