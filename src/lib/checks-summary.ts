@@ -199,6 +199,120 @@ function evmStatus(id: string, c: Ctx): CheckStatus {
   return "couldNotCheck";
 }
 
+
+// ---- passed-check results (additive text only; uses data already in the report, no extra calls) ----
+const usdShort = (v: number) => {
+  const a = Math.abs(v);
+  if (a >= 1e9) return `$${(v / 1e9).toFixed(1).replace(/\.0$/, "")}B`;
+  if (a >= 1e6) return `$${(v / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+  if (a >= 1000) return `$${(v / 1000).toFixed(a >= 100_000 ? 0 : 1).replace(/\.0$/, "")}k`;
+  return `$${Math.round(v)}`;
+};
+const pctShort = (v: number) => `${+v.toFixed(2)}%`;
+const intShort = (v: number) => Math.round(v).toLocaleString("en-US");
+const ageText = (h: number) => (h < 1 ? `${Math.round(h * 60)} min old` : h < 48 ? `${+h.toFixed(1)} hours old` : `${Math.round(h / 24)} days old`);
+const yn = (v: unknown, yes: string, no: string) => (typeof v === "boolean" ? (v ? yes : no) : null);
+const countText = (v: number) => intShort(v);
+
+/** Short plain-English result for a passed check, or null when the report has no value to show. */
+function passedResult(id: string, c: Ctx, sol: boolean): string | null {
+  const { f, b } = c;
+  const pick = c.pick;
+  const liq = num(f.liquidityUsd) ?? num(b.liquidityUsd);
+  const age = num(f.ageHours) ?? num(f.ageMinHours) ?? num(b.ageHours);
+  switch (id) {
+    case "mint_authority": return f.mintAuthority ? "On" : "Off";
+    case "freeze_authority": return f.freezeAuthority ? "On" : "Off";
+    case "holders": {
+      const t10 = num(f.top10Pct), t1 = num(f.top1Pct), hc = num(f.holderCount);
+      if (t10 != null) return `Top 10 hold ${pctShort(t10)}${t1 != null ? ` (largest ${pctShort(t1)})` : ""}`;
+      if (hc != null && hc > 0) return `${intShort(hc)} holders`;
+      return null;
+    }
+    case "liquidity": return liq != null ? usdShort(liq) : null;
+    case "age": return age != null ? ageText(age) : null;
+    case "deployer_history": {
+      if (!sol) { const k = num(b.creatorEarlierHoneypots); return k != null ? (k > 0 ? `${k} earlier honeypot token(s)` : "No earlier honeypots") : null; }
+      const pl = num(f.priorLaunches), pd = num(f.priorDead);
+      if (pl != null && pl > 0) return `${pl} earlier launch(es)${pd != null ? `, ${pd} with no liquidity left` : ""}`;
+      return "No other recent launches found";
+    }
+    case "known_pattern": return f.creatorFlagged ? "Listed" : "Not on our list";
+    case "shared_funder": return f.funderFlagged ? "Yes" : "No";
+    case "sell_route": {
+      const cs = b.canSell ?? f.canSell;
+      if (b.sellRoute === false) return "No";
+      if (typeof cs === "string" && /^yes/i.test(cs)) return /jupiter/i.test(cs) ? "Yes (Jupiter route)" : /curve/i.test(cs) ? "Yes (launchpad curve)" : "Yes";
+      if (cs === true || b.sellRoute === true) return "Yes";
+      if (typeof b.sellRoute === "string") return "Yes (launchpad curve only)";
+      return num(b.sellPriceImpactPct) != null || b.sellTestUsd != null ? "Yes" : null;
+    }
+    case "sell_impact": { const v = num(b.sellPriceImpactPct); return v != null ? pctShort(v) : null; }
+    case "permanent_delegate": return b.permanentDelegate ? "Set" : "None";
+    case "transfer_fee": { const v = num(b.transferFeePct); return v != null ? pctShort(v) : "0%"; }
+    case "transfer_hook": return b.transferHook ? "Set" : "None";
+    case "transfer_control": return b.defaultFrozen || b.pausable || b.nonTransferable ? "Restricted" : "Unlocked";
+    case "jupiter_sus": return b.isSus === true ? "Flagged" : "Not flagged";
+    case "dev_holding": {
+      const v = sol ? num(b.devHoldingPct) : (num(b.creatorHoldingPct) ?? num(b.ownerHoldingPct));
+      return v != null ? `Holds ${pctShort(v)}` : null;
+    }
+    case "liquidity_vs_mcap": {
+      let v = pick("liquidityToMcapPct");
+      const mcap = pick("marketCapUsd");
+      if (v == null && liq != null && mcap != null && mcap > 0) v = (liq / mcap) * 100;
+      return v != null ? `Liquidity is ${pctShort(v)} of market cap` : null;
+    }
+    case "liquidity_drop": { const v = num(b.liquidityChange24hPct); return v != null ? `${v > 0 ? "+" : ""}${+v.toFixed(1)}% in 24h` : null; }
+    case "inorganic_volume": return b.organicLabel != null ? `Trading rated ${String(b.organicLabel)}-organic` : null;
+    case "no_socials": return Array.isArray(b.socials) && b.socials.length === 0 ? "None listed" : "Listed";
+    case "balance_mutable": return yn(b.balanceMutableAuthority, "On", "Off") ?? "Off";
+    case "closable": return yn(b.closable, "Yes", "No") ?? "No";
+    case "metadata_mutable": return yn(b.metadataMutable ?? f.metadataMutable, "Yes", "No") ?? "No";
+    case "lp_unlocked": {
+      if (!sol) { const v = num(b.lpLockedOrBurnedPct); return v != null ? `${pctShort(v)} locked or burned` : null; }
+      const lp = Array.isArray(b.lpBurnPct) ? b.lpBurnPct.filter((x: any) => x && num(x.burnPct) != null && !/pump/i.test(String(x.dex ?? ""))) : [];
+      if (!lp.length) return null;
+      const best = Math.max(...lp.map((x: any) => Number(x.burnPct)));
+      return `${pctShort(best)} of LP burned`;
+    }
+    case "dev_sold": { const v = num(b.devSoldPctOfBought); return v != null ? `Sold ${pctShort(v)} of what they bought` : null; }
+    case "snipers": { const v = num(b.sniperSupplyPct10s); return v != null ? `Bought ${pctShort(v)} in the first 10 seconds` : null; }
+    case "bundled": { const v = num(b.bundledSupplyPctLaunchSlot); return v != null ? `${pctShort(v)} bought in the launch block` : null; }
+    case "creator_fast_sell": { const v = num(b.creatorFirstSellAfterSec); return v != null ? `First sold after ${intShort(v)} s` : "devSoldPctOfBought" in b ? "No fast sell" : null; }
+    case "first_minute_selling": {
+      const fm = b.firstMinute;
+      return fm && typeof fm === "object" ? `${+Number(fm.sellSol ?? 0).toFixed(2)} SOL sold vs ${+Number(fm.buySol ?? 0).toFixed(2)} SOL bought` : null;
+    }
+    case "first_minute_thin": { const fm = b.firstMinute; return fm && typeof fm === "object" && num(fm.buyers) != null ? `${countText(Number(fm.buyers))} buyers` : null; }
+    case "snipers_holding": { const v = num(b.sniperStillHoldPct); return v != null ? `Still hold ${pctShort(v)}` : null; }
+    case "known_snipers": { const v = num(b.knownSnipersEarly); return v != null ? `${countText(v)} in the first minute` : null; }
+    case "heavy_selling": { const bu = pick("buys24h"), se = pick("sells24h"); return bu != null && se != null ? `No (${intShort(se)} sells vs ${intShort(bu)} buys in 24h)` : "No"; }
+    case "only_buys": { const se = pick("sells24h"); return se != null ? `No (${intShort(se)} sells in 24h)` : "No"; }
+    case "thin_trading": { const v = pick("volume24hUsd"); return v != null ? `No (${usdShort(v)} volume in 24h)` : "No"; }
+    case "dead_token": return liq != null ? `No (${usdShort(liq)} liquidity)` : "No";
+    // EVM
+    case "honeypot": return "No";
+    case "tax": { const bu = num(b.buyTaxPct), se = num(b.sellTaxPct); return bu != null || se != null ? `Buy ${pctShort(bu ?? 0)}, sell ${pctShort(se ?? 0)}` : null; }
+    case "owner_change_balance": return "No";
+    case "fake_token": return "No";
+    case "mint_function": return yn(b.mintable, "On", "Off") ?? "Off";
+    case "personal_tax": return "No";
+    case "selfdestruct": return "No";
+    case "airdrop_scam": return "No";
+    case "owner_control": return "None found";
+    case "cannot_buy": return "No";
+    case "whitelist": return "No";
+    case "lp_short_lock": return "No";
+    case "anti_whale": return "No";
+    case "external_call": return "No";
+    case "unverified": return b.openSource === false ? "No" : "Yes";
+    case "trading_cooldown": return "No";
+    case "proxy": return "No";
+  }
+  return null;
+}
+
 export function checksSummary(report: any): ChecksSummary | null {
   if (!report || !Array.isArray(report.checks)) return null;
   const chain = String(report.chain ?? "solana").toLowerCase();
@@ -209,7 +323,7 @@ export function checksSummary(report: any): ChecksSummary | null {
   for (const id of reg) {
     const s = sol ? solanaStatus(id, c) : evmStatus(id, c);
     if (s === "flagged") flagged++;
-    else if (s === "passed") { passed++; passedChecks.push(checkName(id)); }
+    else if (s === "passed") { passed++; const res = passedResult(id, c, sol); passedChecks.push(res ? `${checkName(id)}: ${res}` : checkName(id)); }
     else could++;
   }
   const run = reg.length;

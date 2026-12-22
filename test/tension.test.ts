@@ -284,3 +284,45 @@ if (fs.existsSync(factsPath)) {
 console.log(`\n${ok.length} passed, ${failures.length} failed`);
 for (const f of failures) console.log("FAIL", f);
 test("tension line rules", () => { assert.deepEqual(failures, []); });
+
+// TL-78: missing holder data must stay unknown, never become 0 holders.
+import { slimFromRugCheck, concentrated, holderClause } from "../src/lib/tension.js";
+
+const solcMissingHolders = () => ({
+  chain: "solana", token: "9Dhqtqn6CbMobNBcEZVDD6MUNJjsxdx4RNrtKWAUSoLC", riskScore: 4, riskLevel: "low",
+  checks: [{ check: "age", points: 4 }, { check: "mint_authority", points: 0 }, { check: "freeze_authority", points: 0 }, { check: "holders", points: 0 }, { check: "liquidity", points: 0 }],
+  unknownSignals: ["holders"],
+  facts: { tokenSymbol: "SOLC", holderCount: null, top1Pct: null, top10Pct: null, ageHours: 35.3, liquidityUsd: 280_000, volume24hUsd: 15_500_000, buys24h: 177_000, sells24h: 163_000, mintAuthority: null, freezeAuthority: null, marketUnknown: false },
+});
+
+test("slimFromRugCheck keeps null numbers unknown (no null-to-zero)", () => {
+  const f = slimFromRugCheck(solcMissingHolders(), { chain: "solana", token: "X", label: "SOLC" });
+  assert.equal(f.holderCount, null);
+  assert.equal(f.top1Pct, null);
+  assert.equal(f.top10Pct, null);
+  assert.equal(f.ageHours, 35.3);
+  assert.equal(f.liquidityUsd, 280_000);
+  assert.equal(concentrated(f), false);
+  assert.equal(holderClause(f), null);
+  const line = tensionFor(solcMissingHolders());
+  assert.ok(line == null || !/two wallets hold the supply/i.test(line), `got ${line}`);
+  const withZeros = slimFromRugCheck({ ...solcMissingHolders(), facts: { ...solcMissingHolders().facts, volume24hUsd: "", marketCapUsd: true } }, { chain: "solana", token: "X", label: "SOLC" });
+  assert.equal(withZeros.volume24hUsd, null);
+  assert.equal(withZeros.marketCapUsd, null);
+  const real = slimFromRugCheck({ ...solcMissingHolders(), facts: { ...solcMissingHolders().facts, priceChange24hPct: 0 } }, { chain: "solana", token: "X", label: "SOLC" });
+  assert.equal(real.priceChange24hPct, 0); // a real 0 stays 0
+});
+
+test("holderCount 1 or 2 still reads as one/two wallets holding the supply", () => {
+  for (const [hc, want] of [[1, "One wallet holds the supply"], [2, "Two wallets hold the supply"]] as const) {
+    const out = solcMissingHolders();
+    (out.facts as any).holderCount = hc;
+    const f = slimFromRugCheck(out, { chain: "solana", token: "X", label: "SOLC" });
+    assert.equal(f.holderCount, hc);
+    assert.equal(concentrated(f), true);
+    assert.equal(holderClause(f), want);
+  }
+  const zero = slimFromRugCheck({ ...solcMissingHolders(), facts: { ...solcMissingHolders().facts, holderCount: 0 } }, { chain: "solana", token: "X", label: "SOLC" });
+  assert.equal(concentrated(zero), false);
+  assert.equal(holderClause(zero), null);
+});

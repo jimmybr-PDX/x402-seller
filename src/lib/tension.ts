@@ -274,6 +274,8 @@ const TWO_DANGER_CLOSERS = {
 };
 
 function n(v: unknown): number | null {
+  // null/undefined/""/booleans are unknown, not 0 (Number(null) === 0 turned missing holder data into "0 holders").
+  if (v == null || v === "" || typeof v === "boolean") return null;
   const x = Number(v);
   return Number.isFinite(x) ? x : null;
 }
@@ -343,7 +345,7 @@ export function deadOrNoPool(f: SlimFacts): boolean {
 
 export function concentrated(f: SlimFacts): boolean {
   if (f.codes.includes("holders")) return true;
-  if (f.holderCount != null && f.holderCount <= 2) return true;
+  if (f.holderCount != null && f.holderCount > 0 && f.holderCount <= 2) return true;
   if (f.top1Pct != null && f.top1Pct > 30) return true;
   if (f.top10Pct != null && f.top10Pct > 40) return true;
   return false;
@@ -377,14 +379,14 @@ export function underOneHour(f: SlimFacts): boolean {
 }
 
 export function firstWalletsHoldMost(f: SlimFacts): boolean {
-  if (f.holderCount != null && f.holderCount <= 20) return true;
+  if (f.holderCount != null && f.holderCount > 0 && f.holderCount <= 20) return true;
   if (f.top10Pct != null && f.top10Pct >= 40) return true;
   if (f.top1Pct != null && f.top1Pct >= 25) return true;
   return false;
 }
 
 export function launchWalletsInVolume(f: SlimFacts): boolean {
-  return f.codes.includes("snipers") || f.codes.includes("bundled") || (f.holderCount != null && f.holderCount <= 30 && (f.volume24hUsd ?? 0) > 0);
+  return f.codes.includes("snipers") || f.codes.includes("bundled") || (f.holderCount != null && f.holderCount > 0 && f.holderCount <= 30 && (f.volume24hUsd ?? 0) > 0);
 }
 
 export function severeDrop(f: SlimFacts): string | null {
@@ -448,7 +450,7 @@ export function creatorClause(f: SlimFacts): string | null {
 
 export function holderClause(f: SlimFacts): string | null {
   if (!concentrated(f)) return null;
-  if (f.holderCount != null && f.holderCount <= 2) {
+  if (f.holderCount != null && f.holderCount > 0 && f.holderCount <= 2) {
     return f.holderCount === 1 ? "One wallet holds the supply" : "Two wallets hold the supply";
   }
   if (f.top1Pct != null && f.top1Pct > 30 && (f.top10Pct == null || Math.abs((f.top1Pct * 3) - f.top10Pct) >= 3)) {

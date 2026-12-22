@@ -37,7 +37,7 @@ test("Solana non-launchpad: launch-history checks count as couldn't check, never
     buyer: { launchAnalysis: "not a pump.fun launch", sellRoute: true, sellPriceImpactPct: 0.1, token2022Extensions: [], isSus: false } };
   const s = checksSummary(base)!;
   const launch = ["Dev sold", "Snipers", "Bundled buys", "Creator selling fast", "First-minute selling", "First-minute buyers", "Snipers still holding", "Known sniper wallets"];
-  for (const n of launch) assert.ok(!s.passedChecks.includes(n), n);
+  for (const n of launch) assert.ok(!s.passedChecks.some((x) => x === n || x.startsWith(n + ":")), n);
   assert.ok(s.couldNotCheck >= 8);
   assert.equal(s.flagged + s.passed + s.couldNotCheck, s.run);
 });
@@ -54,8 +54,8 @@ test("EVM token: flagged + passed + couldn't check = run; missing sell quote = c
   assert.equal(s.run, 30);
   assert.equal(s.flagged, 2);
   assert.equal(s.flagged + s.passed + s.couldNotCheck, s.run);
-  assert.ok(!s.passedChecks.includes("Can it be sold")); // no sell quote
-  assert.ok(s.passedChecks.includes("Liquidity locked or burned"));
+  assert.ok(!s.passedChecks.some((x) => x === "Can it be sold" || x.startsWith("Can it be sold:"))); // no sell quote
+  assert.ok(s.passedChecks.some((x) => x.startsWith("Liquidity locked or burned: ")), s.passedChecks.join(" | "));
   assert.equal(s.line, `30 checks run: 2 red flags, ${s.passed} passed, ${s.couldNotCheck} couldn't check`);
 });
 
@@ -65,4 +65,37 @@ test("finalizeReport attaches checksSummary; limited free report keeps it", () =
   assert.equal(full.checksSummary.run, 36);
   const lim = limitedReport(full);
   assert.deepEqual(lim.checksSummary, full.checksSummary);
+});
+
+test("passed checks show the plain-English result after a colon (Solana)", () => {
+  const r = {
+    chain: "solana", checks: [c("mint_authority", 0), c("freeze_authority", 0), c("holders", 0), c("liquidity", 0), c("age", 4)], unknownSignals: [],
+    facts: { mintAuthority: null, freezeAuthority: null, top10Pct: 20.5, top1Pct: 6.83, holderCount: 10309, liquidityUsd: 274666, ageHours: 35.5, marketUnknown: false, volume24hUsd: 15531114, buys24h: 177253, sells24h: 162911 },
+  };
+  const s = checksSummary(r)!;
+  for (const want of ["Mint authority: Off", "Freeze authority: Off", "Top-holder concentration: Top 10 hold 20.5% (largest 6.83%)", "Liquidity: $275k", "Heavy selling: No (162,911 sells vs 177,253 buys in 24h)", "Dead token: No ($275k liquidity)"])
+    assert.ok(s.passedChecks.includes(want), `missing ${want} in ${s.passedChecks.join(" | ")}`);
+  for (const x of s.passedChecks) assert.match(x, /: \S/, `no result on: ${x}`);
+});
+
+test("passed checks show results on a launchpad token and an EVM token", () => {
+  const sol = checksSummary({
+    chain: "solana", checks: [c("mint_authority", 0)], unknownSignals: [],
+    facts: { top10Pct: 20, liquidityUsd: 40000, ageHours: 30, creator: "C", marketUnknown: false, volume24hUsd: 5000, buys24h: 40, sells24h: 30 },
+    buyer: { sellRoute: true, sellPriceImpactPct: 1.58, token2022Extensions: [], transferFeePct: 0, permanentDelegate: null, transferHook: null, isSus: false, devHoldingPct: 2,
+      closable: false, balanceMutableAuthority: false, metadataMutable: false, lpBurnPct: [{ dex: "raydium", tvlUsd: 40000, burnPct: 100 }], socials: ["twitter"],
+      devSoldPctOfBought: 10, sniperSupplyPct10s: 3, bundledSupplyPctLaunchSlot: 1, firstMinute: { buyers: 8, trades: 20, buySol: 3, sellSol: 1 }, sniperStillHoldPct: 5, knownSnipersEarly: 0 },
+  })!;
+  for (const want of ["Can it be sold: Yes", "Sell price impact: 1.58%", "Transfer fee: 0%", "Permanent delegate: None", "Transfer hook: None", "Transfer control (frozen/paused): Unlocked",
+    "Website and socials: Listed", "Balance-changing authority: Off", "Closable mint: No", "Name and image changeable: No", "Liquidity locked or burned: 100% of LP burned", "Dev bag: Holds 2%"])
+    assert.ok(sol.passedChecks.includes(want), `missing ${want} in ${sol.passedChecks.join(" | ")}`);
+  for (const x of sol.passedChecks) assert.match(x, /: \S/, `no result on: ${x}`);
+  const evm = checksSummary({
+    chain: "base", checks: [c("tax", 25)], unknownSignals: [],
+    facts: { holderCount: 1200, liquidityUsd: 80000, ageHours: 300, marketUnknown: false, volume24hUsd: 20000, buys24h: 100, sells24h: 90,
+      buyer: { honeypot: false, cannotSellAll: false, buyTaxPct: 2, sellTaxPct: 12, mintable: false, openSource: true, proxy: false, creatorEarlierHoneypots: 0, creatorHoldingPct: 3, lpLockedOrBurnedPct: 90, marketCapUsd: 500000 } },
+  })!;
+  for (const want of ["Honeypot: No", "Hidden mint function: Off", "Contract code verified: Yes", "Liquidity locked or burned: 90% locked or burned", "Creator's past rugs: No earlier honeypots", "Dev bag: Holds 3%"])
+    assert.ok(evm.passedChecks.includes(want), `missing ${want} in ${evm.passedChecks.join(" | ")}`);
+  for (const x of evm.passedChecks) assert.match(x, /: \S/, `no result on: ${x}`);
 });
